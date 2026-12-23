@@ -159,7 +159,7 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("③ 教务系统导入", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "App 里打开教务系统网页，你自己登录并进入课表页，再点「确定导入」自动解析",
+                    "登录正方教务后打开个人课表，点击「预览课表」，核对变化后合并",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

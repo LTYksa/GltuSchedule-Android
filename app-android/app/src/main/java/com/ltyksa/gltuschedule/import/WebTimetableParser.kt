@@ -267,7 +267,7 @@ object WebTimetableParser {
      * 例：`4-5周,8周,11-13周(单),14-16周` → [4,5,8,11,13,14,15,16]
      * 支持：区间、单周、逗号分隔、每段带 (单)/(双) 标记。
      */
-    private fun parseWeekSet(raw: String): List<Int> {
+    internal fun parseWeekSet(raw: String): List<Int> {
         if (raw.isBlank()) return emptyList()
         val weeks = sortedSetOf<Int>()
         for (seg in raw.split(',', '，', '、', ';', '；')) {

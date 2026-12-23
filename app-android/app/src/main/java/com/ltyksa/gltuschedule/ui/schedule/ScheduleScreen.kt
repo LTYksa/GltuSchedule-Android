@@ -2,6 +2,8 @@
 // 自适应手机宽度；支持自定义壁纸；非本周课程灰显；节假日屏蔽。
 package com.ltyksa.gltuschedule.ui.schedule
 
+import com.ltyksa.gltuschedule.campus.*
+import androidx.compose.material.icons.filled.School
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,6 +106,9 @@ private val MAKEUP_COLOR = Color(0xFFB26A00)
 
 @Composable
 fun ScheduleScreen(
+    campus: CampusModel,
+    onCampus: () -> Unit,
+    onExams: () -> Unit,
     onAddCourse: () -> Unit = {},
     onEditCourse: (Long) -> Unit = {},
 ) {
@@ -246,65 +251,72 @@ fun ScheduleScreen(
                 )
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                ScheduleTopBar(
-                    week = week,
-                    semester = semester,
-                    mode = mode,
-                    onOpenSettings = { scope.launch { drawerState.open() } },
-                    onPrevWeek = viewModel::previousWeek,
-                    onNextWeek = viewModel::nextWeek,
-                    onPickWeek = { showWeekPicker = true },
-                    onModeChange = viewModel::setViewMode,
-                    onAdd = onAddCourse,
-                )
-
-                if (mode == ScheduleViewMode.WEEK) {
-                    WeekDateRow(
-                        dates = weekDates,
-                        dayOrder = dayOrder,
-                        todayIndex = todayIndex,
-                        selectedDay = selectedDay,
-                        labels = dateLabels,
-                        blocked = blockedDays,
-                        makeup = makeupFlags,
-                        // 只切换选中日期，不跳日视图（只有点「日」按钮才切换）
-                        onPickDay = { day -> viewModel.selectDay(day) },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    WeekGridView(
-                        courses = allCourses,
-                        timeSlots = timeSlots,
-                        dayOrder = dayOrder,
-                        weekDates = weekDates,
-                        firstMonday = firstMonday,
-                        showAllWeeks = showAllWeeks,
-                        effectiveDates = effectiveDates,
-                        blockedDaysByIndex = blockedDays,
-                        onWallpaper = background != null,
-                        onCourseClick = { detailCourse = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                } else {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DayListView(
-                        dayLabel = dayLabel,
-                        courses = dayCourses,
-                        currentWeek = selectedSourceWeek,
-                        holidayName = selectedDayLabel,
-                        blocked = selectedDayBlocked,
-                        makeup = selectedIndex >= 0 && makeupFlags.getOrNull(selectedIndex) == true,
-                        makeupText = if (selectedIndex >= 0) makeupOfDay.getOrNull(selectedIndex)?.summary
-                        else null,
-                        onWallpaper = background != null,
-                        onCourseClick = { detailCourse = it },
+            CampusPull(onCampus) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ScheduleTopBar(
+                        onCampus = onCampus,
+                        week = week,
+                        semester = semester,
+                        mode = mode,
+                        onOpenSettings = { scope.launch { drawerState.open() } },
+                        onPrevWeek = viewModel::previousWeek,
+                        onNextWeek = viewModel::nextWeek,
+                        onPickWeek = { showWeekPicker = true },
+                        onModeChange = viewModel::setViewMode,
                         onAdd = onAddCourse,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
                     )
+
+                    androidx.compose.runtime.key(campus.owner) {
+                        val exams by remember { campus.exams() }.collectAsStateWithLifecycle(emptyList())
+                        ExamStrip(exams, if (mode == ScheduleViewMode.WEEK) weekDates else listOfNotNull(weekDates.getOrNull(selectedIndex)),onExams)
+                    }
+                    if (mode == ScheduleViewMode.WEEK) {
+                        WeekDateRow(
+                            dates = weekDates,
+                            dayOrder = dayOrder,
+                            todayIndex = todayIndex,
+                            selectedDay = selectedDay,
+                            labels = dateLabels,
+                            blocked = blockedDays,
+                            makeup = makeupFlags,
+                            // 只切换选中日期，不跳日视图（只有点「日」按钮才切换）
+                            onPickDay = { day -> viewModel.selectDay(day) },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        WeekGridView(
+                            courses = allCourses,
+                            timeSlots = timeSlots,
+                            dayOrder = dayOrder,
+                            weekDates = weekDates,
+                            firstMonday = firstMonday,
+                            showAllWeeks = showAllWeeks,
+                            effectiveDates = effectiveDates,
+                            blockedDaysByIndex = blockedDays,
+                            onWallpaper = background != null,
+                            onCourseClick = { detailCourse = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    } else {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        DayListView(
+                            dayLabel = dayLabel,
+                            courses = dayCourses,
+                            currentWeek = selectedSourceWeek,
+                            holidayName = selectedDayLabel,
+                            blocked = selectedDayBlocked,
+                            makeup = selectedIndex >= 0 && makeupFlags.getOrNull(selectedIndex) == true,
+                            makeupText = if (selectedIndex >= 0) makeupOfDay.getOrNull(selectedIndex)?.summary
+                            else null,
+                            onWallpaper = background != null,
+                            onCourseClick = { detailCourse = it },
+                            onAdd = onAddCourse,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -333,6 +345,7 @@ fun ScheduleScreen(
 
 @Composable
 private fun ScheduleTopBar(
+    onCampus: () -> Unit,
     week: Int,
     semester: String,
     mode: ScheduleViewMode,
@@ -372,6 +385,9 @@ private fun ScheduleTopBar(
 
             Spacer(Modifier.weight(1f))
 
+            IconButton(onClick=onCampus,modifier=Modifier.size(36.dp)) {
+                Icon(Icons.Filled.School,"校园生活",Modifier.size(21.dp))
+            }
             ViewModeToggle(mode = mode, onChange = onModeChange)
             Spacer(Modifier.width(6.dp))
             IconButton(onClick = onAdd, modifier = Modifier.size(38.dp)) {
@@ -866,7 +882,7 @@ private fun DayListView(
         if (blocked) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -886,7 +902,7 @@ private fun DayListView(
         if (courses.isEmpty()) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,

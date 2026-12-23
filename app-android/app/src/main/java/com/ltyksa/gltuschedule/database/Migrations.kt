@@ -25,8 +25,25 @@ object Migrations {
         }
     }
 
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""CREATE TABLE campus_exams (
+                owner TEXT NOT NULL, `key` TEXT NOT NULL, subject TEXT NOT NULL, start TEXT NOT NULL,
+                end TEXT NOT NULL, room TEXT NOT NULL, seat TEXT NOT NULL, minutes INTEGER NOT NULL,
+                edited INTEGER NOT NULL, hidden INTEGER NOT NULL, term TEXT NOT NULL, PRIMARY KEY(owner,`key`))""")
+            db.execSQL("""CREATE TABLE campus_grades (
+                owner TEXT NOT NULL, term TEXT NOT NULL, code TEXT NOT NULL, type TEXT NOT NULL,
+                subject TEXT NOT NULL, score TEXT NOT NULL, credits REAL, point TEXT NOT NULL, categories TEXT NOT NULL,
+                PRIMARY KEY(owner,term,code,type))""")
+            db.execSQL("""CREATE TABLE campus_targets (owner TEXT NOT NULL, label TEXT NOT NULL,
+                required REAL NOT NULL, earned REAL, PRIMARY KEY(owner,label))""")
+            db.execSQL("""CREATE TABLE campus_links (courseId INTEGER NOT NULL PRIMARY KEY,
+                scope TEXT NOT NULL, name TEXT NOT NULL, slot TEXT NOT NULL, signature TEXT NOT NULL)""")
+        }
+    }
+
     /** 所有已登记的迁移，按顺序加入。 */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
     /**
      * 【示例】破坏性变更的标准四步法（改列类型 / 删列 / 加非空约束等场景）。

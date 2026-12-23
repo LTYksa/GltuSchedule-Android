@@ -2,6 +2,7 @@
 package com.ltyksa.gltuschedule.database
 
 import android.content.Context
+import com.ltyksa.gltuschedule.campus.*
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -20,13 +21,15 @@ import com.ltyksa.gltuschedule.database.entity.TimeSlotEntity
  * exportSchema = true 会导出 schema 到 app/schemas（见 build.gradle.kts 的 ksp 配置）。
  */
 @Database(
-    entities = [CourseEntity::class, TimeSlotEntity::class, HolidayEntity::class],
-    version = 2,
+    entities = [CourseEntity::class, TimeSlotEntity::class, HolidayEntity::class,
+        Exam::class, Grade::class, CreditTarget::class, Link::class],
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
 
+    abstract fun campusDao(): CampusDao
     abstract fun courseDao(): CourseDao
     abstract fun timeSlotDao(): TimeSlotDao
     abstract fun holidayDao(): HolidayDao

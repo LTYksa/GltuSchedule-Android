@@ -7,7 +7,14 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// 可选的本地界面回归测试。常规构建无需下载 Robolectric 系统镜像。
+val campusUiTests = providers.gradleProperty("campusUiTests").orNull == "true"
+
 android {
+    if (campusUiTests) {
+        testOptions.unitTests.isIncludeAndroidResources = true
+        sourceSets["test"].java.srcDir("src/campusUiTest/java")
+    }
     namespace = "com.ltyksa.gltuschedule"
     compileSdk = 35
     // 显式指定 build-tools 版本（本机已安装 35.0.0）
@@ -95,6 +102,11 @@ dependencies {
 
     // 测试
     testImplementation(libs.junit)
+    if (campusUiTests) {
+        testImplementation("org.robolectric:robolectric:4.14.1")
+        testImplementation(platform(libs.androidx.compose.bom))
+        testImplementation(libs.androidx.compose.ui.test.junit4)
+    }
     // 单元测试使用真实的 org.json 实现（android.jar 里的是会抛异常的桩）
     testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.junit)
@@ -103,4 +115,11 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+if (campusUiTests) {
+    tasks.withType<Test>().configureEach {
+        maxHeapSize = "1800m"
+        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    }
 }

@@ -18,11 +18,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -31,24 +37,27 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.ltyksa.gltuschedule.campus.*
 import com.ltyksa.gltuschedule.ui.edit.EditCourseScreen
 import com.ltyksa.gltuschedule.ui.import.WebImportScreen
 import com.ltyksa.gltuschedule.ui.schedule.ScheduleScreen
 import com.ltyksa.gltuschedule.ui.settings.SettingsScreen
 import com.ltyksa.gltuschedule.ui.share.CourseShareScreen
+import kotlinx.coroutines.awaitCancellation
 
 /** 一级导航目的地（带底部导航）。 */
-enum class AppDestination(
-    val route: String,
-    val label: String,
-    val icon: ImageVector,
-) {
+enum class AppDestination(val route: String, val label: String, val icon: ImageVector) {
     SCHEDULE("schedule", "课表", Icons.Filled.DateRange),
     SETTINGS("settings", "设置", Icons.Filled.Settings),
 }
 
 /** 二级路由（带置顶返回栏）。 */
 object Routes {
+    const val CAMPUS = "campus"
+    const val PORTAL = "portal/{service}"
+
+    fun portal(service: Service?) = "portal/" + (service?.name ?: "LOGIN")
+
     const val WEB_IMPORT = "web_import"
     const val SHARE = "share"
     const val EDIT_COURSE = "edit_course"
@@ -57,13 +66,17 @@ object Routes {
     fun editCourse(id: Long) = "edit_course/$id"
 
     /** 二级页面标题。 */
-    fun titleOf(route: String?): String = when {
-        route == null -> ""
-        route.startsWith(EDIT_COURSE) -> if (route == EDIT_COURSE) "添加课程" else "编辑课程"
-        route == WEB_IMPORT -> "教务系统导入"
-        route == SHARE -> "课表分享"
-        else -> ""
-    }
+    fun titleOf(route: String?): String =
+        when {
+            route == null -> ""
+            route.startsWith(EDIT_COURSE) -> if (route == EDIT_COURSE) "添加课程" else "编辑课程"
+            route == CAMPUS -> "校园生活"
+            route == PORTAL -> "学校登录"
+            route in Service.entries.map { it.name } -> Service.valueOf(route).title
+            route == WEB_IMPORT -> "教务系统导入"
+            route == SHARE -> "课表分享"
+            else -> ""
+        }
 
     /** 是否是二级页面（需要返回栏）。 */
     fun isSecondary(route: String?): Boolean =
@@ -77,28 +90,43 @@ fun ScheduleApp() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val secondary = Routes.isSecondary(currentRoute)
+    val campus: CampusModel = viewModel()
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(currentRoute, lifecycle) {
+        if (currentRoute == AppDestination.SCHEDULE.route || currentRoute == Routes.CAMPUS) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                campus.refreshDue(context)
+                awaitCancellation()
+            }
+        }
+    }
+    fun portal(service: Service?) {
+        campus.message = ""
+        navController.navigate(Routes.portal(service))
+    }
+    MergeDialog(campus) {
+        if (currentRoute == Routes.PORTAL || currentRoute == Routes.WEB_IMPORT)
+            navController.navigateUp()
+    }
 
     Scaffold(
         topBar = {
             if (secondary) {
                 TopAppBar(
                     title = {
-                        Text(
-                            Routes.titleOf(currentRoute),
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Text(Routes.titleOf(currentRoute), fontWeight = FontWeight.SemiBold)
                     },
                     navigationIcon = {
                         IconButton(onClick = { navController.navigateUp() }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回",
-                            )
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface,
-                    ),
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor =
+                                androidx.compose.material3.MaterialTheme.colorScheme.surface
+                        ),
                 )
             }
         },
@@ -108,8 +136,10 @@ fun ScheduleApp() {
                     val currentDestination = backStackEntry?.destination
                     AppDestination.entries.forEach { destination ->
                         NavigationBarItem(
-                            selected = currentDestination?.hierarchy
-                                ?.any { it.route == destination.route } == true,
+                            selected =
+                                currentDestination?.hierarchy?.any {
+                                    it.route == destination.route
+                                } == true,
                             onClick = {
                                 navController.navigate(destination.route) {
                                     popUpTo(navController.graph.findStartDestination().id) {
@@ -137,13 +167,19 @@ fun ScheduleApp() {
             // ---------- 一级页面 ----------
             composable(AppDestination.SCHEDULE.route) {
                 ScheduleScreen(
+                    campus = campus,
+                    onCampus = { navController.navigate(Routes.CAMPUS) { launchSingleTop = true } },
+                    onExams = { navController.navigate(Service.EXAMS.name) },
                     onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
                     onEditCourse = { id -> navController.navigate(Routes.editCourse(id)) },
                 )
             }
             composable(AppDestination.SETTINGS.route) {
                 SettingsScreen(
-                    onNavigateToWebImport = { navController.navigate(Routes.WEB_IMPORT) },
+                    onNavigateToWebImport = {
+                        campus.message = ""
+                        navController.navigate(Routes.WEB_IMPORT)
+                    },
                     onNavigateToShare = { navController.navigate(Routes.SHARE) },
                     onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
                 )
@@ -151,11 +187,22 @@ fun ScheduleApp() {
 
             // ---------- 二级页面（置顶返回栏） ----------
             composable(Routes.WEB_IMPORT) {
-                WebImportScreen(onDone = { navController.navigateUp() })
+                WebImportScreen(campus, Service.UPDATE) { navController.navigateUp() }
             }
-            composable(Routes.SHARE) {
-                CourseShareScreen(onDone = { navController.navigateUp() })
+            composable(Routes.PORTAL) { entry ->
+                val service =
+                    Service.entries.firstOrNull { it.name == entry.arguments?.getString("service") }
+                WebImportScreen(campus, service) { navController.navigateUp() }
             }
+            composable(Routes.CAMPUS) {
+                CampusScreen(campus, null, { navController.navigate(it.name) }, ::portal)
+            }
+            Service.entries.forEach { service ->
+                composable(service.name) {
+                    CampusScreen(campus, service, { navController.navigate(it.name) }, ::portal)
+                }
+            }
+            composable(Routes.SHARE) { CourseShareScreen(onDone = { navController.navigateUp() }) }
             composable(Routes.EDIT_COURSE) {
                 EditCourseScreen(courseId = null, onDone = { navController.navigateUp() })
             }
