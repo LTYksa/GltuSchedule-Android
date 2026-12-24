@@ -134,29 +134,40 @@ object PortalParser {
     ): PortalResult {
         val term = selectedTerm.ifBlank { WebTimetableParser.guessSemester(html).orEmpty() }
         val base = PortalResult(term, WebTimetableParser.guessCurrentWeek(html))
-        val rows =
-            if (json.isNotBlank()) {
-                val response = JSONObject(json)
-                val items = response.optJSONArray("kbList") ?: response.getJSONArray("items")
-                require(items.length() >= response.optInt("totalResult"))
-                List(items.length()) { index ->
-                    val obj = items.getJSONObject(index)
-                    obj.keys().asSequence().associateWith { obj.optString(it).trim() }
-                }
-            } else tables(html).flatten()
-        fun complete(count: Int) {
+        fun jsonRows(): List<Row> {
+            val response = JSONObject(json)
+            val items = response.optJSONArray("kbList") ?: response.getJSONArray("items")
+            val expected = response.optInt("totalResult")
+            require(expected <= 0 || items.length() >= expected) { "分页数据未完整加载" }
+            return List(items.length()) { index ->
+                val obj = items.getJSONObject(index)
+                obj.keys().asSequence().associateWith { obj.optString(it).trim() }
+            }
+        }
+
+        fun htmlRows(): List<Row> = tables(html).flatten()
+
+        fun complete(count: Int, fromJson: Boolean, sourceSize: Int) {
             require(count > 0 && count >= total) { "结果为空或分页未加载完整" }
-            if (json.isNotBlank()) require(count == rows.size) { "部分记录未能解析" }
+            if (fromJson) require(count == sourceSize) { "部分记录未能解析" }
         }
         return when (service) {
             Service.UPDATE -> {
-                val courses =
-                    if (json.isBlank()) WebTimetableParser.parse(html).courses
-                    else rows.map(::course)
-                complete(courses.size)
+                val domCourses = WebTimetableParser.parse(html).courses
+                val courses = if (domCourses.isNotEmpty()) {
+                    domCourses
+                } else {
+                    require(json.isNotBlank()) { "课表页面没有可识别的课程" }
+                    val rows = jsonRows()
+                    rows.map(::course).also { parsed ->
+                        complete(parsed.size, true, rows.size)
+                    }
+                }
+                if (domCourses.isNotEmpty()) complete(courses.size, false, courses.size)
                 base.copy(courses = courses)
             }
             Service.GRADES -> {
+                val rows = if (json.isNotBlank()) jsonRows() else htmlRows()
                 val grades =
                     rows
                         .mapNotNull { r ->
@@ -205,11 +216,12 @@ object PortalParser {
                             )
                         }
                         .distinct()
-                complete(grades.size)
+                complete(grades.size, json.isNotBlank(), rows.size)
                 require(grades.distinctBy { Triple(it.term, it.code, it.type) }.size == grades.size)
                 base.copy(grades = grades)
             }
             Service.EXAMS -> {
+                val rows = if (json.isNotBlank()) jsonRows() else htmlRows()
                 val exams =
                     rows
                         .mapNotNull { r ->
@@ -255,11 +267,12 @@ object PortalParser {
                             )
                         }
                         .distinct()
-                complete(exams.size)
+                complete(exams.size, json.isNotBlank(), rows.size)
                 require(exams.distinctBy { it.key }.size == exams.size)
                 base.copy(exams = exams)
             }
             Service.CREDITS -> {
+                val rows = if (json.isNotBlank()) jsonRows() else htmlRows()
                 val targets =
                     rows
                         .mapNotNull { r ->
@@ -295,7 +308,7 @@ object PortalParser {
                             )
                         }
                         .distinct()
-                complete(targets.size)
+                complete(targets.size, json.isNotBlank(), rows.size)
                 base.copy(targets = targets)
             }
         }

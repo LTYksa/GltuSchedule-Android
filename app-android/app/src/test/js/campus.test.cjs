@@ -11,7 +11,7 @@ function run(kind, inspect, response, login = false) {
     const window = {};
     const location = new URL('https://v.gltu.edu.cn/portal/cjcx_cxXsgrcj.html?gnmkdm=N1&token=sensitive');
     const document = {
-        location, querySelectorAll: () => [],
+        location, querySelectorAll: key => login && key.includes('password') ? [{disabled:false,hidden:false,getClientRects:() => [{}]}] : [],
         querySelector: key => login && key.includes('password') ? {} : null,
         body: { innerText: '', cloneNode: () => ({ innerHTML: '<table></table>', querySelectorAll: () => [] }) }
     };
@@ -30,6 +30,36 @@ test('inspection and login pages never issue requests', () => {
     const login = run('GRADES', false, undefined, true);
     assert.equal(login.page.login, true);
     assert.equal(login.calls.length, 0);
+});
+
+test('inspection returns complete page metadata and raw DOM without requests', () => {
+    const location = new URL('https://v.gltu.edu.cn/teaching/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N1');
+    const clone = () => ({
+        querySelectorAll: () => [],
+        innerHTML: '<div>course</div>',
+        outerHTML: '<html><body><div>course</div></body></html>'
+    });
+    const document = {
+        location,
+        title: '课表',
+        readyState: 'complete',
+        characterSet: 'UTF-8',
+        referrer: '',
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        forms: [],
+        documentElement: {cloneNode: clone},
+        body: {innerText: '课表内容', cloneNode: clone}
+    };
+    const window = {};
+    const read = vm.runInNewContext(script, {
+        document, window, URL, URLSearchParams, performance: {getEntriesByType: () => []}
+    });
+    const page = read('UPDATE', true);
+    assert.equal(page.debug.page.title, '课表');
+    assert.equal(page.debug.page.readyState, 'complete');
+    assert.match(page.debug.fullHtml, /course/);
+    assert.equal(page.debug.frames.length, 1);
 });
 
 test('grade query uses the current school origin and merges all pages', async () => {
@@ -69,4 +99,31 @@ test('timetable reads only selected school term and returns schedule owner', asy
     assert.equal(sent.options.body.get('xqm'),'12');
     assert.equal(window[result.ticket].student,'student01');
     assert.equal(JSON.parse(window[result.ticket].json).kbList.length,1);
+});
+
+test('timetable merges paged kbList responses before returning JSON', async () => {
+    const first = Array.from({length: 100}, (_, index) => ({kcmc: 'course' + index}));
+    const second = [{kcmc: 'course100'}];
+    const calls = [];
+    const window = {};
+    const location = new URL('https://v.gltu.edu.cn/teaching/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N1');
+    const document = {
+        location,
+        querySelectorAll: () => [],
+        querySelector: key => ({'#xnm': {value: '2026'}, '#xqm': {value: '12'}}[key]),
+        body: {innerText: '', cloneNode: () => ({innerHTML: '', querySelectorAll: () => []})}
+    };
+    const fetch = async (url, options) => {
+        calls.push([url, options]);
+        return {ok: true, json: async () => ({
+            totalResult: 101,
+            kbList: calls.length === 1 ? first : second,
+            xsxx: {XH: 'student01'}
+        })};
+    };
+    const read = vm.runInNewContext(script, {document, window, URL, URLSearchParams, fetch, AbortController, setTimeout, clearTimeout});
+    const page = read('UPDATE', false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 2);
+    assert.equal(JSON.parse(window[page.ticket].json).kbList.length, 101);
 });

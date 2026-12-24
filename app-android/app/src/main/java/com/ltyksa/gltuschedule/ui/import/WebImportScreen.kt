@@ -1,5 +1,6 @@
 package com.ltyksa.gltuschedule.ui.import
 
+import android.content.Intent
 import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -18,7 +19,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import com.ltyksa.gltuschedule.campus.*
+import java.io.File
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** 教务系统入口（可切换）。 */
@@ -46,20 +50,85 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
     var progress by remember { mutableIntStateOf(0) }
     var prompt by remember { mutableStateOf(false) }
     var student by remember { mutableStateOf("") }
+    val recorder = remember { BrowserSessionRecorder(context) }
+    var recording by remember { mutableStateOf(model.debug) }
     val webView = remember {
         portalView(context).apply {
+            if (recording) recorder.start()
             webChromeClient =
                 object : WebChromeClient() {
                     override fun onProgressChanged(view: WebView, value: Int) {
                         progress = value
                     }
+
+                    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                        if (recorder.active)
+                            recorder.recordConsole(
+                                message.message(),
+                                message.sourceId(),
+                                message.lineNumber(),
+                                message.messageLevel().name,
+                            )
+                        return true
+                    }
+
+                    override fun onCreateWindow(
+                        view: WebView?,
+                        isDialog: Boolean,
+                        isUserGesture: Boolean,
+                        resultMsg: android.os.Message?,
+                    ): Boolean {
+                        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                        val popup = portalView(view?.context ?: context)
+                        popup.webViewClient =
+                            object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    popupView: WebView,
+                                    request: WebResourceRequest,
+                                ): Boolean {
+                                    view?.loadUrl(request.url.toString())
+                                    popup.destroy()
+                                    return true
+                                }
+
+                            }
+                        transport.webView = popup
+                        resultMsg.sendToTarget()
+                        return true
+                    }
                 }
             webViewClient =
                 object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        if (recorder.active) recorder.recordNavigationStart(url.orEmpty())
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        if (recorder.active) scope.launch { recorder.capture(view, "page_loaded") }
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
                         request: WebResourceRequest,
                     ) = request.url.scheme !in setOf("http", "https")
+
+                    override fun shouldInterceptRequest(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): WebResourceResponse? {
+                        if (recorder.active) recorder.recordRequest(request)
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        error: WebResourceError,
+                    ) {
+                        if (recorder.active && request.isForMainFrame)
+                            recorder.recordError(request.url.toString(), error.description?.toString().orEmpty(), error.errorCode)
+                        super.onReceivedError(view, request, error)
+                    }
                 }
             bookmark?.let { loadUrl(it) }
         }
@@ -69,6 +138,25 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
             model.diagnostics = null
             webView.stopLoading()
             webView.destroy()
+            recorder.stop()
+        }
+    }
+    LaunchedEffect(webView, recording) {
+        if (!recording) return@LaunchedEffect
+        while (isActive && recorder.active) {
+            val poll = recorder.poll(webView)
+            if (poll.changed) {
+                kotlinx.coroutines.delay(350)
+                recorder.capture(webView, "interaction")
+            }
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    LaunchedEffect(model.debug) {
+        if (model.debug && !recorder.active) {
+            recorder.start(webView.url.orEmpty())
+            recording = true
+            if (!webView.url.isNullOrBlank()) recorder.capture(webView, "debug_enabled")
         }
     }
     fun read(checkOnly: Boolean = false) {
@@ -79,11 +167,24 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
                     service,
                     checkOnly,
                     suppliedId = student,
+                    recorder = recorder,
                     needId = { prompt = true },
                 )
             )
                 onDone()
         }
+    }
+
+    fun exportSession() {
+        val file = File(context.cacheDir, "gltu-debug-session-${System.currentTimeMillis()}.json")
+        file.writeText(recorder.toJson())
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "导出 Debug 文件"))
     }
     if (!browsing) {
         Column(
@@ -168,6 +269,10 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
                     val url = customUrl.trim().ifBlank { selectedEntry }
                     browsing = true
                     model.message = ""
+                    if (model.debug && !recorder.active) {
+                        recorder.start(url)
+                        recording = true
+                    }
                     webView.loadUrl(
                         if (url.startsWith("https://") || url.startsWith("http://")) url
                         else "https://$url"
@@ -221,6 +326,21 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
             }
             if (model.debug && service != null)
                 TextButton(enabled = !model.busy, onClick = { read(true) }) { Text("检查当前页") }
+            if (model.debug) {
+                TextButton(
+                    onClick = {
+                        if (recorder.active) {
+                            recorder.stop()
+                            recording = false
+                        } else {
+                            recorder.start(webView.url.orEmpty())
+                            recording = true
+                            scope.launch { recorder.capture(webView, "recording_started") }
+                        }
+                    },
+                ) { Text(if (recorder.active) "停止记录" else "开始记录") }
+                TextButton(enabled = recorder.hasData(), onClick = ::exportSession) { Text("导出 Debug 文件") }
+            }
             Button(
                 onClick = { read() },
                 enabled = !model.busy && progress == 100,
@@ -270,16 +390,43 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
         val clipboard = LocalClipboardManager.current
         AlertDialog(
             onDismissRequest = { model.diagnostics = null },
-            title = { Text("脱敏调试摘要") },
-            text = { Text(report) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(report))
-                        model.diagnostics = null
-                    }
+            title = { Text("网页调试快照") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())
                 ) {
-                    Text("复制摘要")
+                    Text(report)
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(report))
+                            model.diagnostics = null
+                        }
+                    ) {
+                        Text("复制全部")
+                    }
+                    TextButton(
+                        onClick = {
+                            val file = File(context.cacheDir, "gltu-web-debug-${System.currentTimeMillis()}.txt")
+                            file.writeText(report)
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file,
+                            )
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "分享网页调试信息"))
+                        }
+                    ) {
+                        Text("分享文件")
+                    }
                 }
             },
             dismissButton = { TextButton(onClick = { model.diagnostics = null }) { Text("关闭") } },

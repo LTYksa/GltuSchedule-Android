@@ -160,6 +160,29 @@ class CampusTest {
     }
 
     @Test
+    fun timetableUsesRenderedDomBeforeJsonFallback() {
+        val html =
+            """
+            <table>
+              <tr><th>星期</th><th>节次</th><th>课表信息</th></tr>
+              <tr><td>星期一</td><td>1-2</td><td>
+                <div>网页课程</div>
+                <div>周数：1-16周</div>
+                <div>上课地点：A101</div>
+              </td></tr>
+            </table>
+            """.trimIndent()
+        val result = PortalParser.parse(
+            Service.UPDATE,
+            "u",
+            html,
+            "2026-2027 第1学期",
+            json = "malformed json that must not be needed",
+        )
+        assertEquals("网页课程", result.courses.single().name)
+    }
+
+    @Test
     fun trainingPlan() {
         val page =
             """<table><tr><td>项目</td><td>要求学分</td><td>已修学分</td></tr>

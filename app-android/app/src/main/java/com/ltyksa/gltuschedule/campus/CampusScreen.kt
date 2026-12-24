@@ -184,7 +184,7 @@ fun CampusScreen(
                     ListItem(
                         headlineContent = { Text("教务适配调试") },
                         supportingContent = {
-                            Text(if (model.debug) "查询页可检查结构并复制脱敏摘要" else "遇到解析问题时开启，仅本次使用")
+                            Text(if (model.debug) "记录页面结构、读取阶段和解析结果，导出脱敏 Debug 文件" else "遇到解析问题时开启，仅本次使用")
                         },
                         trailingContent = { Switch(model.debug, { model.debug = it }) },
                     )
