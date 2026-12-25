@@ -40,16 +40,21 @@ private val ENTRY_LIST =
     )
 
 @Composable
-fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
+fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = false, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val bookmark = remember { service?.let { model.bookmark(it) }?.takeIf(::schoolUrl) }
-    var browsing by remember { mutableStateOf(bookmark != null) }
+    val bookmark = remember {
+        if (fullSync) model.portalEntry()
+        else if (service == Service.UPDATE) "https://v.gltu.edu.cn"
+        else service?.let { model.bookmark(it) }?.takeIf(::schoolUrl)
+    }
+    var browsing by remember { mutableStateOf(bookmark != null || (fullSync && model.bound)) }
     var selectedEntry by remember { mutableStateOf(ENTRY_LIST.first().url) }
     var customUrl by remember { mutableStateOf("") }
     var progress by remember { mutableIntStateOf(0) }
     var prompt by remember { mutableStateOf(false) }
     var student by remember { mutableStateOf("") }
+    var fullSyncStarted by remember { mutableStateOf(false) }
     val recorder = remember { BrowserSessionRecorder(context) }
     var recording by remember { mutableStateOf(model.debug) }
     val webView = remember {
@@ -159,19 +164,104 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
             if (!webView.url.isNullOrBlank()) recorder.capture(webView, "debug_enabled")
         }
     }
+    fun startFullSync() {
+        if (fullSyncStarted) return
+        fullSyncStarted = true
+        scope.launch {
+            model.beginSync(false)
+            model.updateSync(model.syncState.prepareGradeDrivenSync())
+            val links = runCatching {
+                webView.waitForPageContent()
+                webView.discoverServiceLinks(recorder)
+            }.getOrDefault(emptyMap())
+            model.runSyncQueue(
+                webView,
+                links,
+                recorder,
+                automatic = true,
+                services = listOf(Service.EXAMS, Service.GRADES),
+            )
+            if (model.debug && recorder.hasData()) {
+                val file = File(context.cacheDir, "gltu-debug-sync-${System.currentTimeMillis()}.json")
+                file.writeText(recorder.toJson())
+                model.publishDebugFile(file)
+            }
+            onDone()
+        }
+    }
+
+    fun markAndReadCurrentPage() {
+        val markedService = Service.UPDATE
+        val currentUrl = webView.url.orEmpty()
+        if (!schoolUrl(currentUrl) || model.syncState.active) return
+        scope.launch {
+            model.updateSync(
+                model.syncState.copy(
+                    active = true,
+                    current = markedService,
+                    progress = 0f,
+                    message = "等待当前页面加载完成",
+                ),
+            )
+            try {
+                webView.waitForPageContent()
+                if (!webView.isServicePage(markedService)) {
+                    model.finishSync("当前页不是${markedService.title}页面，请先打开对应页面")
+                    recorder.recordAppEvent(
+                        "manual_service_mark_rejected",
+                        org.json.JSONObject().put("service", markedService.name),
+                    )
+                    return@launch
+                }
+                if (!model.saveServiceBookmark(markedService, currentUrl)) {
+                    model.finishSync("当前地址不是学校教务页面")
+                    return@launch
+                }
+                recorder.recordAppEvent(
+                    "manual_service_marked",
+                    org.json.JSONObject().put("service", markedService.name).put("url", currentUrl),
+                )
+                model.runSyncQueue(
+                    webView,
+                    mapOf(markedService to currentUrl),
+                    recorder,
+                    automatic = true,
+                    services = listOf(markedService),
+                )
+                if (model.debug && recorder.hasData()) {
+                    val file = File(context.cacheDir, "gltu-debug-sync-${System.currentTimeMillis()}.json")
+                    file.writeText(recorder.toJson())
+                    model.publishDebugFile(file)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                model.finishSync("当前页面未加载稳定，请等待后重试")
+            }
+        }
+    }
+
     fun read(checkOnly: Boolean = false) {
         scope.launch {
-            if (
-                model.readPage(
-                    webView,
-                    service,
-                    checkOnly,
-                    suppliedId = student,
-                    recorder = recorder,
-                    needId = { prompt = true },
-                )
+            val associated = model.readPage(
+                webView,
+                service,
+                checkOnly,
+                suppliedId = student,
+                recorder = recorder,
+                needId = { prompt = true },
             )
-                onDone()
+            if (!associated) return@launch
+            if (fullSync && service == null) startFullSync() else onDone()
+        }
+    }
+
+    LaunchedEffect(fullSync, browsing, bookmark, progress) {
+        if (fullSync && model.bound && browsing && progress == 0 && webView.url.isNullOrBlank()) {
+            startFullSync()
+        }
+        if (fullSync && model.bound && browsing && progress >= 100 && !fullSyncStarted) {
+            startFullSync()
         }
     }
 
@@ -299,10 +389,11 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
                 Text("换入口")
             }
             Text(
-                when (service) {
-                    null -> "登录后关联本机账号"
-                    Service.CREDITS -> "打开培养方案或学分统计"
-                    Service.UPDATE -> "打开个人课表并选好学期"
+                when {
+                    fullSync -> "登录后自动同步课表、考试、成绩和学分"
+                    service == null -> "登录后关联本机账号"
+                    service == Service.CREDITS -> "打开培养方案或学分统计"
+                    service == Service.UPDATE -> "打开个人课表并选好学期"
                     else -> "打开${service.title}结果页"
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -310,7 +401,31 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
             )
             IconButton(onClick = { webView.reload() }) { Icon(Icons.Default.Refresh, "刷新网页") }
         }
-        if (progress < 100 || model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (progress < 100 || model.busy || model.syncState.active) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (model.syncState.active || model.syncState.finished) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Text(model.syncState.message, style = MaterialTheme.typography.bodySmall)
+                if (model.syncState.items.any { it.state == SyncItemState.FAILED })
+                    Text(
+                        model.syncState.items.filter { it.state == SyncItemState.FAILED }.joinToString("、") { it.service.title },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+            }
+        }
+        if (service == Service.UPDATE) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("手动标记当前页", style = MaterialTheme.typography.labelMedium)
+                Button(
+                    enabled = !model.syncState.active && progress >= 100 && schoolUrl(webView.url.orEmpty()),
+                    onClick = ::markAndReadCurrentPage,
+                    modifier = Modifier.weight(1f),
+                ) { Text("保存地址并解析") }
+            }
+        }
         AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth())
         if (model.message.isNotBlank())
             Text(
@@ -350,7 +465,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, onDone: () -> Unit) {
                     if (model.busy) "读取中…"
                     else
                         when (service) {
-                            null -> "已登录，关联账号"
+                            null -> if (fullSync) "登录并同步全部" else "已登录，关联账号"
                             Service.UPDATE -> "预览课表"
                             else -> "同步${service.title.take(2)}"
                         }

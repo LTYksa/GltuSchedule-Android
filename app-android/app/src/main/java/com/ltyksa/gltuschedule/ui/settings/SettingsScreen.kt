@@ -4,10 +4,9 @@ package com.ltyksa.gltuschedule.ui.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,9 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,9 +37,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ltyksa.gltuschedule.AppInfo
@@ -53,8 +44,6 @@ import com.ltyksa.gltuschedule.GltuScheduleApp
 import com.ltyksa.gltuschedule.data.HolidayManager
 import com.ltyksa.gltuschedule.data.HolidayType
 import com.ltyksa.gltuschedule.data.SemesterStore
-import com.ltyksa.gltuschedule.notification.ReminderPreference
-import com.ltyksa.gltuschedule.ui.common.NumberWheel
 import com.ltyksa.gltuschedule.ui.common.SettingSwitchRow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,6 +54,7 @@ fun SettingsScreen(
     onNavigateToWebImport: () -> Unit = {},
     onNavigateToShare: () -> Unit = {},
     onAddCourse: () -> Unit = {},
+    onNavigateToCourseReminder: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as GltuScheduleApp
@@ -75,26 +65,11 @@ fun SettingsScreen(
     val syncMessage by viewModel.syncMessage.collectAsStateWithLifecycle()
     val lastSyncAt by viewModel.lastSyncAt.collectAsStateWithLifecycle()
     val holidayCount by viewModel.holidayCount.collectAsStateWithLifecycle()
-    val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
-    val reminderMinutes by viewModel.reminderMinutes.collectAsStateWithLifecycle()
     val syncingCalendar by viewModel.syncingCalendar.collectAsStateWithLifecycle()
     val calendarMessage by viewModel.calendarMessage.collectAsStateWithLifecycle()
     val holidayList by viewModel.holidayList.collectAsStateWithLifecycle()
     val syncSource by viewModel.syncSource.collectAsStateWithLifecycle()
-    val exactAlarmAllowed by viewModel.exactAlarmAllowed.collectAsStateWithLifecycle()
-
-    var showMinutePicker by remember { mutableStateOf(false) }
     var showHolidayList by remember { mutableStateOf(false) }
-
-    // 从系统设置页返回时重新检查精确闹钟权限
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshExactAlarmState()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     // 日历权限：授予后自动继续同步
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
@@ -340,40 +315,19 @@ fun SettingsScreen(
             }
         }
 
-        // ---------- 上课提醒 ----------
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onNavigateToCourseReminder),
+        ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("上课提醒", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "课前 ${reminderMinutes.joinToString("、")} 分钟各提醒一次",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    Switch(
-                        checked = reminderEnabled,
-                        onCheckedChange = { viewModel.setReminderEnabled(it) },
-                    )
-                }
-                TextButton(
-                    onClick = { showMinutePicker = true },
-                    enabled = reminderEnabled,
-                ) { Text("选择提醒时间（1–60 分钟）") }
-
-                // Android 12+ 的精确闹钟权限若被拒，提醒会退化成不精确闹钟（可能延迟很久）
-                if (reminderEnabled && !exactAlarmAllowed) {
-                    Text(
-                        "⚠️ 系统未授予「闹钟和提醒」权限，提醒可能延迟到上课后才到。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    TextButton(onClick = { openExactAlarmSettings(context) }) {
-                        Text("去授权精确闹钟")
-                    }
-                }
+                Text("课程提醒", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "课前、次日和课中提醒 · 通知外观与上课勿扰",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
 
@@ -471,102 +425,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showMinutePicker) {
-        ReminderMinutesDialog(
-            selected = reminderMinutes,
-            onConfirm = {
-                viewModel.setReminderMinutes(it)
-                showMinutePicker = false
-            },
-            onDismiss = { showMinutePicker = false },
-        )
-    }
-}
-
-/** 提醒时间选择：滚轮选分钟数（1–60），可添加多个。 */@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ReminderMinutesDialog(
-    selected: List<Int>,
-    onConfirm: (List<Int>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var picked by remember { mutableStateOf(selected.sortedDescending()) }
-    var wheelValue by remember { mutableIntStateOf(picked.firstOrNull() ?: 10) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("提醒时间") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "已选提醒（点一下可删除）",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (picked.isEmpty()) {
-                    Text(
-                        "还没有选任何时间",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        picked.forEach { m ->
-                            FilterChip(
-                                selected = true,
-                                onClick = { picked = picked - m },
-                                label = { Text("$m 分钟 ✕") },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "滚动选择要添加的分钟数",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                NumberWheel(
-                    range = ReminderPreference.MIN_MINUTES..ReminderPreference.MAX_MINUTES,
-                    selected = wheelValue,
-                    onSelectedChange = { wheelValue = it },
-                    suffix = " 分钟",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = {
-                        if (wheelValue !in picked) {
-                            picked = (picked + wheelValue).sortedDescending()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("添加：课前 $wheelValue 分钟") }
-
-                if (picked.size > 4) {
-                    Text(
-                        "提示：选太多会收到很多通知，建议不超过 3 个",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        picked.ifEmpty { ReminderPreference.DEFAULT_MINUTES }.toList(),
-                    )
-                },
-            ) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
 }
 
 /** 「关于」里的一行信息。 */@Composable
@@ -578,19 +436,6 @@ private fun AboutRow(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(value, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-/** 打开系统的"闹钟和提醒"授权页（Android 12+）。 */
-private fun openExactAlarmSettings(context: android.content.Context) {
-    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
-    runCatching {
-        context.startActivity(
-            android.content.Intent(
-                android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                android.net.Uri.parse("package:${context.packageName}"),
-            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
     }
 }
 

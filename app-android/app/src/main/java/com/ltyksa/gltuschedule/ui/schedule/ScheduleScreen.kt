@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +105,29 @@ private val DIM_GRAY = Color(0xFF9E9E9E)
 
 /** 调休（补课）标记色。 */
 private val MAKEUP_COLOR = Color(0xFFB26A00)
+
+private fun Modifier.weekSwipe(
+    week: Int,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+): Modifier = pointerInput(week, onPreviousWeek, onNextWeek) {
+    val threshold = 72.dp.toPx()
+    var horizontalDistance = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { horizontalDistance = 0f },
+        onHorizontalDrag = { change, amount ->
+            horizontalDistance += amount
+            change.consume()
+        },
+        onDragEnd = {
+            when {
+                horizontalDistance <= -threshold -> onNextWeek()
+                horizontalDistance >= threshold -> onPreviousWeek()
+            }
+        },
+        onDragCancel = { horizontalDistance = 0f },
+    )
+}
 
 @Composable
 fun ScheduleScreen(
@@ -296,7 +321,8 @@ fun ScheduleScreen(
                             onCourseClick = { detailCourse = it },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .weight(1f)
+                                .weekSwipe(week, viewModel::previousWeek, viewModel::nextWeek),
                         )
                     } else {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -314,7 +340,8 @@ fun ScheduleScreen(
                             onAdd = onAddCourse,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .weight(1f)
+                                .weekSwipe(week, viewModel::previousWeek, viewModel::nextWeek),
                         )
                     }
                 }

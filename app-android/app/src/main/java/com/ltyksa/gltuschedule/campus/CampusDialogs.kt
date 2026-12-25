@@ -2,8 +2,8 @@ package com.ltyksa.gltuschedule.campus
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,7 +156,6 @@ fun ExamEditor(e: Exam, existing: Boolean, close: () -> Unit, save: (Exam) -> Un
         }
     }
 }
-
 private fun Course.summary() =
     "周${"一二三四五六日"[dayOfWeek.value-1]} $startIndex–$endIndex 节 · $location · $teacher · $displayWeeks"
 
@@ -171,7 +170,7 @@ fun MergeDialog(model: CampusModel, done: () -> Unit) {
             mutableStateOf((request.result.week ?: SemesterStore.currentWeek(context)).toString())
         }
     fun dismiss() {
-        if (!model.busy) model.review = null
+        model.cancelReview()
     }
     Dialog(
         onDismissRequest = ::dismiss,

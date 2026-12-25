@@ -1,7 +1,7 @@
 # GltuSchedule · 安卓版
 
 > ## 🎓 专为 **桂林旅游学院（GLTU）** 同学做的课程表 Android 客户端
-> **版本 0.14.0** · 作者 **木下葵**
+> **版本 0.14.0** · 作者 **木下葵、mudz666**
 
 > 📱 **鸿蒙版已发布** → **[GltuSchedule-HarmonyOS](https://github.com/LTYksa/GltuSchedule-HarmonyOS)**
 > （纯血鸿蒙 HarmonyOS NEXT 原生重写，ArkTS + ArkUI）
@@ -16,6 +16,16 @@ GltuSchedule 是一个**全程本地运行**的课程表 App，围绕桂林旅�
 > 因为是为 GLTU 定制，它内置了本校专属的细节：13 个小节的作息时间表、
 > 房号→教学楼映射（旅勤楼/旅思楼/旅博楼/旅齐楼）、WebVPN 与 6 个校内教务入口、
 > 以及正方教务查询和通用网页课表解析器。
+
+## 🆕 功能更新
+
+- **校园生活**　关联学校账号后，在「校园生活」查看考试时间和考场，按学期查询成绩，核对已获学分与培养方案。
+- **今日页面**　点底部导航的「今日」，就能一起查看当天的课程和考试。考试条目还会显示已录入的座位号。
+- **小米超级岛与 Android 原生实时通知**　在「课程提醒 → 通知外观」选择提醒样式。支持的小米设备可选超级岛，Android 16 及以上可申请原生实时通知。开启课中提醒后，可查看课程进度和下课倒计时。
+
+| 校园生活 | 课程提醒 |
+| :---: | :---: |
+| <img src="docs/screenshots/campus.jpg" width="280" alt="校园生活中的考试安排、成绩和学分查询"> | <img src="docs/screenshots/course-reminders.jpg" width="280" alt="课程提醒设置，通知外观已选小米超级岛"> |
 
 ## 📱 平台支持
 
@@ -101,7 +111,10 @@ App 会把那天**当成被补的那一天**来显示课程 —— 连**周次**
 
 ### 上课提醒
 
-- **提醒时间可选 1–60 分钟**（滚轮选择，可多选，如课前 30 / 10 / 5 分钟各提醒一次）
+- 课前提前 1–60 分钟提醒，可手动选择普通通知、实时通知或小米超级岛（仅支持的设备显示）。
+- Android 16 及以上可申请实时通知展示，能否在状态栏显示由系统和用户授权决定。未获提升时仍可在通知栏查看，前提是允许应用发送通知。
+- 课中可全程显示进度和下课倒计时，也可仅在下课前指定分钟显示。关闭课中提醒时，课前实时通知在开课时短暂显示「已上课」，15 秒后收起。
+- 连堂时，下一节的课前实时通知最早在上一节结束时出现。
 - **未来 30 天滚动排期 + 每日自动续排**，App 不打开也能持续提醒
 - 节假日被屏蔽的当天不提醒
 - 改动设置后立即重排，不留旧闹钟
@@ -180,8 +193,8 @@ cd GltuSchedule-Android/app-android
 产物：`app-android/app/build/outputs/apk/debug/app-debug.apk`
 
 - **Android Studio**：直接打开 `app-android` 目录（不是仓库根目录）
-- 环境要求：**JDK 17** + Android SDK **API 35**（build-tools 35.0.0）
-- 跑单元测试：`./gradlew testDebugUnitTest`（**62 个用例**）
+- 环境要求：**JDK 17** + Android SDK **API 36**（build-tools 35.0.0）
+- 跑单元测试：`./gradlew testDebugUnitTest`
 
 详细打包步骤（含 Android Studio 汉化）见 [docs/构建与打包.md](docs/构建与打包.md)。
 
@@ -196,7 +209,7 @@ cd GltuSchedule-Android/app-android
 | 导航 | Navigation Compose 2.8.4 |
 | 网络 / 解析 | OkHttp 4.12.0、Jsoup 1.17.2、org.json |
 | 异步 | Coroutines 1.8.1 |
-| 构建 | AGP 8.6.1 + Gradle 8.7 + KSP，compileSdk/targetSdk 35，minSdk 26 |
+| 构建 | AGP 8.10.1 + Gradle 8.13 + KSP，compileSdk 36，targetSdk 35，minSdk 26 |
 
 ## 📂 项目结构
 

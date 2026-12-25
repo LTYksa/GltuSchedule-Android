@@ -3,6 +3,7 @@ package com.ltyksa.gltuschedule.campus
 import android.app.Application
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import com.ltyksa.gltuschedule.database.AppDatabase
 import com.ltyksa.gltuschedule.database.mapper.*
 import com.ltyksa.gltuschedule.notification.ClassReminderScheduler
 import com.ltyksa.gltuschedule.widget.ScheduleWidgetProvider
+import java.io.File
 import java.security.MessageDigest
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -39,10 +41,15 @@ class CampusModel(private val app: Application) : AndroidViewModel(app) {
 
     var busy by mutableStateOf(false)
     var review by mutableStateOf<Review?>(null)
+    var reviewDecision by mutableStateOf<Boolean?>(null)
     var message by mutableStateOf("")
     var diagnostics by mutableStateOf<String?>(null)
     var debug by mutableStateOf(false)
     var lastUpdate by mutableStateOf(prefs.getString("$owner.last", "尚未更新")!!)
+    var syncState by mutableStateOf(CampusSyncState.Idle)
+        private set
+    var debugFile by mutableStateOf<File?>(null)
+        private set
 
     fun exams() = dao.exams(owner)
 
@@ -75,19 +82,61 @@ class CampusModel(private val app: Application) : AndroidViewModel(app) {
 
     fun bookmark(service: Service) = prefs.getString("$owner.${service.name}", null)
 
-    fun due(): Boolean {
+    fun saveServiceBookmark(service: Service, url: String): Boolean {
+        if (!schoolUrl(url)) return false
+        val parsed = Uri.parse(url)
+        val clean = parsed.buildUpon().clearQuery().apply {
+            listOf("gnmkdm", "layout").forEach { key ->
+                parsed.getQueryParameter(key)
+                    ?.takeIf { it.matches(Regex("[a-zA-Z0-9_]{1,25}")) }
+                    ?.let { appendQueryParameter(key, it) }
+            }
+        }.build().toString()
+        prefs.edit().putString("$owner.${service.name}", clean).apply()
+        return true
+    }
+
+    fun due(force: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         if (
             !bound ||
                 busy ||
-                interval <= 0 ||
+                (!force && interval <= 0) ||
                 review != null ||
-                bookmark(Service.UPDATE) == null ||
-                now - prefs.getLong("$owner.checked", 0) < interval * 3600000L
+                (!force && now - prefs.getLong("$owner.checked", 0) < interval * 3600000L)
         )
             return false
-        prefs.edit().putLong("$owner.checked", now).apply()
+        if (!force) prefs.edit().putLong("$owner.checked", now).apply()
         return true
+    }
+
+    fun portalEntry(): String? = prefs.getString("$owner.portal", null)?.takeIf(::schoolUrl)
+
+    fun beginSync(authenticating: Boolean) {
+        syncState = CampusSyncState(
+            active = true,
+            authenticating = authenticating,
+            message = if (authenticating) "等待学校登录" else "准备同步",
+        )
+    }
+
+    fun updateSync(value: CampusSyncState) {
+        syncState = value
+    }
+
+    fun finishSync(message: String, debugJson: String? = null) {
+        syncState = syncState.copy(
+            active = false,
+            authenticating = false,
+            current = null,
+            progress = 1f,
+            message = message,
+            debugJson = debugJson,
+        )
+    }
+
+    fun publishDebugFile(file: File?) {
+        debugFile = file
     }
 
     private fun saveStatus(value: String) {
@@ -105,7 +154,10 @@ class CampusModel(private val app: Application) : AndroidViewModel(app) {
         interval = 0
         lastUpdate = "尚未更新"
         review = null
+        reviewDecision = null
         message = ""
+        syncState = CampusSyncState.Idle
+        debugFile = null
         prefs.edit().remove("owner").remove("bound").apply()
         saveStatus("已退出学校账号")
     }
@@ -138,7 +190,25 @@ class CampusModel(private val app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("$owner.last", lastUpdate).apply()
     }
 
-    suspend fun receive(result: PortalResult, service: Service, url: String, auto: Boolean) {
+    fun savePortalEntry(url: String) {
+        if (!schoolUrl(url)) return
+        val parsed = Uri.parse(url)
+        val clean = parsed.buildUpon().clearQuery().apply {
+            listOf("gnmkdm", "layout").forEach { key ->
+                parsed.getQueryParameter(key)
+                    ?.takeIf { it.matches(Regex("[a-zA-Z0-9_]{1,25}")) }
+                    ?.let { appendQueryParameter(key, it) }
+            }
+        }.build().toString()
+        prefs.edit().putString("$owner.portal", clean).apply()
+    }
+
+    suspend fun receive(
+        result: PortalResult,
+        service: Service,
+        url: String,
+        auto: Boolean,
+    ) {
         val account = owner
         if (service == Service.UPDATE) {
             val plan =
@@ -162,6 +232,7 @@ class CampusModel(private val app: Application) : AndroidViewModel(app) {
                 applyMerge(request, emptySet(), null)
             } else {
                 review = request
+                reviewDecision = null
                 if (auto) updateStatus("发现变动，等待确认")
             }
             return
@@ -200,13 +271,22 @@ class CampusModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 applyMerge(request, useSchool, week)
+                reviewDecision = true
                 onDone()
             } catch (_: Exception) {
+                reviewDecision = false
                 message = "无法合并，课表可能已修改。请重新读取。"
             } finally {
                 review = null
                 busy = false
             }
+        }
+    }
+
+    fun cancelReview() {
+        if (!busy) {
+            reviewDecision = false
+            review = null
         }
     }
 

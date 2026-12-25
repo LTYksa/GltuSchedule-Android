@@ -12,7 +12,9 @@
 ```bash
 # 用 Android Studio 打开「本目录」（不是仓库根目录），或命令行：
 ./gradlew assembleDebug        # Windows: gradlew.bat assembleDebug
-./gradlew testDebugUnitTest    # 62 个单元测试
+sh gradlew testDebugUnitTest
+# 可选，首次运行需要下载 Android 15 和 16 的 Robolectric 测试依赖
+sh gradlew -PnotificationTests=true testDebugUnitTest --tests '*LiveNotificationJourney'
 ```
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`
@@ -22,9 +24,9 @@
 | 组件 | 版本 |
 |---|---|
 | JDK | **17** |
-| Android SDK | **API 35**（build-tools 35.0.0） |
-| Gradle | 8.7（用仓库自带的 wrapper 即可，无需另装） |
-| AGP / Kotlin / KSP | 8.6.1 / 2.0.21 / 2.0.21-1.0.27 |
+| Android SDK | **API 36**（build-tools 35.0.0） |
+| Gradle | 8.13（用仓库自带的 wrapper 即可，无需另装） |
+| AGP / Kotlin / KSP | 8.10.1 / 2.0.21 / 2.0.21-1.0.27 |
 
 > SDK 路径由 `local.properties` 中的 `sdk.dir` 指定（该文件不入库，Android Studio 会自动生成）。
 

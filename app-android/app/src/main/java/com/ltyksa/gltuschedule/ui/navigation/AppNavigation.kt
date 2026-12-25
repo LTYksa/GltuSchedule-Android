@@ -1,5 +1,5 @@
 // GLTU 课表 App —— 根界面导航
-// 一级页面（课表/设置）显示底部导航；二级页面（导入/分享/编辑）统一显示
+// 一级页面（课表/今日/设置）显示底部导航；二级页面（导入/分享/编辑）统一显示
 // 置顶返回栏（TopAppBar + 返回箭头），并隐藏底部导航，避免层级混淆。
 // 「关于」已并入设置页，不再单独占底部标签。
 package com.ltyksa.gltuschedule.ui.navigation
@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,24 +43,31 @@ import com.ltyksa.gltuschedule.ui.edit.EditCourseScreen
 import com.ltyksa.gltuschedule.ui.import.WebImportScreen
 import com.ltyksa.gltuschedule.ui.schedule.ScheduleScreen
 import com.ltyksa.gltuschedule.ui.settings.SettingsScreen
+import com.ltyksa.gltuschedule.ui.settings.CourseReminderScreen
+import com.ltyksa.gltuschedule.ui.settings.CourseReminderAppearanceScreen
 import com.ltyksa.gltuschedule.ui.share.CourseShareScreen
+import com.ltyksa.gltuschedule.ui.today.TodayScreen
 import kotlinx.coroutines.awaitCancellation
 
 /** 一级导航目的地（带底部导航）。 */
 enum class AppDestination(val route: String, val label: String, val icon: ImageVector) {
     SCHEDULE("schedule", "课表", Icons.Filled.DateRange),
+    TODAY("today", "今日", Icons.Filled.Today),
     SETTINGS("settings", "设置", Icons.Filled.Settings),
 }
 
 /** 二级路由（带置顶返回栏）。 */
 object Routes {
     const val CAMPUS = "campus"
+    const val CAMPUS_SYNC = "campus_sync"
     const val PORTAL = "portal/{service}"
 
     fun portal(service: Service?) = "portal/" + (service?.name ?: "LOGIN")
 
     const val WEB_IMPORT = "web_import"
     const val SHARE = "share"
+    const val COURSE_REMINDER = "course_reminder"
+    const val COURSE_REMINDER_APPEARANCE = "course_reminder_appearance"
     const val EDIT_COURSE = "edit_course"
     const val EDIT_COURSE_ARG = "edit_course/{courseId}"
 
@@ -71,9 +79,12 @@ object Routes {
             route == null -> ""
             route.startsWith(EDIT_COURSE) -> if (route == EDIT_COURSE) "添加课程" else "编辑课程"
             route == CAMPUS -> "校园生活"
+            route == CAMPUS_SYNC -> "登录并同步"
             route == PORTAL -> "学校登录"
             route in Service.entries.map { it.name } -> Service.valueOf(route).title
             route == WEB_IMPORT -> "教务系统导入"
+            route == COURSE_REMINDER -> "课程提醒"
+            route == COURSE_REMINDER_APPEARANCE -> "通知外观"
             route == SHARE -> "课表分享"
             else -> ""
         }
@@ -101,15 +112,14 @@ fun ScheduleApp() {
             }
         }
     }
-    fun portal(service: Service?) {
+    fun portal(service: Service?, fullSync: Boolean = false) {
         campus.message = ""
-        navController.navigate(Routes.portal(service))
+        navController.navigate(if (fullSync) Routes.CAMPUS_SYNC else Routes.portal(service))
     }
     MergeDialog(campus) {
         if (currentRoute == Routes.PORTAL || currentRoute == Routes.WEB_IMPORT)
             navController.navigateUp()
     }
-
     Scaffold(
         topBar = {
             if (secondary) {
@@ -174,6 +184,12 @@ fun ScheduleApp() {
                     onEditCourse = { id -> navController.navigate(Routes.editCourse(id)) },
                 )
             }
+            composable(AppDestination.TODAY.route) {
+                TodayScreen(
+                    campus = campus,
+                    onExams = { navController.navigate(Service.EXAMS.name) },
+                )
+            }
             composable(AppDestination.SETTINGS.route) {
                 SettingsScreen(
                     onNavigateToWebImport = {
@@ -182,12 +198,16 @@ fun ScheduleApp() {
                     },
                     onNavigateToShare = { navController.navigate(Routes.SHARE) },
                     onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
+                    onNavigateToCourseReminder = { navController.navigate(Routes.COURSE_REMINDER) },
                 )
             }
 
             // ---------- 二级页面（置顶返回栏） ----------
             composable(Routes.WEB_IMPORT) {
                 WebImportScreen(campus, Service.UPDATE) { navController.navigateUp() }
+            }
+            composable(Routes.CAMPUS_SYNC) {
+                WebImportScreen(campus, null, fullSync = true) { navController.navigateUp() }
             }
             composable(Routes.PORTAL) { entry ->
                 val service =
@@ -203,6 +223,14 @@ fun ScheduleApp() {
                 }
             }
             composable(Routes.SHARE) { CourseShareScreen(onDone = { navController.navigateUp() }) }
+            composable(Routes.COURSE_REMINDER) {
+                CourseReminderScreen(
+                    onNavigateToAppearance = { navController.navigate(Routes.COURSE_REMINDER_APPEARANCE) },
+                )
+            }
+            composable(Routes.COURSE_REMINDER_APPEARANCE) {
+                CourseReminderAppearanceScreen()
+            }
             composable(Routes.EDIT_COURSE) {
                 EditCourseScreen(courseId = null, onDone = { navController.navigateUp() })
             }

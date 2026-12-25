@@ -99,4 +99,38 @@ class ReminderRequestCodeTest {
         assertTrue("不同课程应得到不同槽位", a != c)
         assertTrue("槽位应在 12 位范围内", a in 0..4095)
     }
+
+    @Test
+    fun `同一课程发生记录的通知 ID 保持稳定`() {
+        val c = course(12, "高数", 2)
+        val first = ClassReminderScheduler.occurrenceNotificationId(day, c)
+        val later = ClassReminderScheduler.occurrenceNotificationId(day, c)
+        assertEquals(first, later)
+    }
+
+    @Test
+    fun `课程发生日期不同会使用不同岛通知 ID`() {
+        val c = course(12, "高数", 2)
+        val today = ClassReminderScheduler.occurrenceNotificationId(day, c)
+        val tomorrow = ClassReminderScheduler.occurrenceNotificationId(day.plusDays(1), c)
+        assertTrue(today != tomorrow)
+    }
+
+    @Test
+    fun `课程开始和结束转换闹钟使用不同请求码`() {
+        val c = course(12, "高数", 2)
+        val start = ClassReminderScheduler.transitionRequestCode(
+            day,
+            c,
+            ClassReminderScheduler.ACTION_CLASS_START,
+        )
+        val end = ClassReminderScheduler.transitionRequestCode(
+            day,
+            c,
+            ClassReminderScheduler.ACTION_CLASS_END,
+        )
+        assertTrue(start > 0)
+        assertTrue(end > 0)
+        assertTrue(start != end)
+    }
 }

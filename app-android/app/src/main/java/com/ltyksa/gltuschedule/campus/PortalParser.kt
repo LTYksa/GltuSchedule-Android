@@ -239,8 +239,9 @@ object PortalParser {
                                 Regex("""(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})""")
                                     .find(time)
                                     ?.groupValues ?: return@mapNotNull null
-                            val day =
+                            val day = runCatching {
                                 LocalDate.of(date[1].toInt(), date[2].toInt(), date[3].toInt())
+                            }.getOrNull() ?: return@mapNotNull null
                             val times =
                                 Regex("""(\d{1,2})[:：](\d{2})(?::\d{2})?""")
                                     .findAll(time)
@@ -251,9 +252,10 @@ object PortalParser {
                                         )
                                     }
                                     .toList()
-                            val start = day.atTime(times.first())
+                            val startTime = times.firstOrNull() ?: return@mapNotNull null
+                            val start = day.atTime(startTime)
                             val end = times.getOrNull(1)?.let { day.atTime(it) }
-                            require(end == null || end > start)
+                            if (end != null && end <= start) return@mapNotNull null
                             val kind = r.cell("考试名称", "ksmc", "考试性质")
                             Exam(
                                 owner,
@@ -321,6 +323,7 @@ object PortalParser {
         val weeks = WebTimetableParser.parseWeekSet(text)
         require(
             name.isNotEmpty() &&
+                slots.isNotEmpty() &&
                 slots.first() in 1..13 &&
                 slots.last() in slots.first()..13 &&
                 weeks.isNotEmpty() &&

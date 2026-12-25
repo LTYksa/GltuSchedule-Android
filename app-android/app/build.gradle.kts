@@ -10,13 +10,19 @@ plugins {
 // 可选的本地界面回归测试。常规构建无需下载 Robolectric 系统镜像。
 val campusUiTests = providers.gradleProperty("campusUiTests").orNull == "true"
 
+val notificationTests = providers.gradleProperty("notificationTests").orNull == "true"
+
 android {
+    if (notificationTests) {
+        testOptions.unitTests.isIncludeAndroidResources = true
+        sourceSets["test"].java.srcDir("src/notificationTest/java")
+    }
     if (campusUiTests) {
         testOptions.unitTests.isIncludeAndroidResources = true
         sourceSets["test"].java.srcDir("src/campusUiTest/java")
     }
     namespace = "com.ltyksa.gltuschedule"
-    compileSdk = 35
+    compileSdk = 36
     // 显式指定 build-tools 版本（本机已安装 35.0.0）
     buildToolsVersion = "35.0.0"
 
@@ -48,6 +54,7 @@ android {
     }
 
     buildFeatures {
+        aidl = true
         compose = true
     }
 
@@ -100,9 +107,12 @@ dependencies {
     // 网络与解析（课表导入：OkHttp 联网 + Jsoup 解析 HTML）
     implementation(libs.okhttp)
     implementation(libs.jsoup)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     // 测试
     testImplementation(libs.junit)
+    if (notificationTests) testImplementation("org.robolectric:robolectric:4.16.1")
     if (campusUiTests) {
         testImplementation("org.robolectric:robolectric:4.14.1")
         testImplementation(platform(libs.androidx.compose.bom))
@@ -118,7 +128,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
-if (campusUiTests) {
+if (campusUiTests || notificationTests) {
     tasks.withType<Test>().configureEach {
         maxHeapSize = "1800m"
         systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")

@@ -24,7 +24,15 @@
         CREDITS: /\/[a-z0-9_]*(?:pyfa|xfyq|bysh)[a-z0-9_]*\.html$/i
     };
     const match = routes[kind];
+    const pageLabels = {
+        UPDATE: /个人课表|我的课表|学生课表/i,
+        GRADES: /成绩查询|学生成绩/i,
+        EXAMS: /考试信息|考试查询/i,
+        CREDITS: /培养方案|学分统计|毕业审核/i
+    };
+    const titleMatches = item => pageLabels[kind]?.test(item.doc.title || "") || false;
     const d = docs.find(item => match && match.test(item.doc.location.pathname)) ||
+        docs.find(titleMatches) ||
         docs.slice().sort((a, b) => b.doc.querySelectorAll("td").length - a.doc.querySelectorAll("td").length)[0] ||
         {doc: document, path: "top"};
 
@@ -58,6 +66,45 @@
         } catch (_) {
             return raw || "";
         }
+    }
+
+    function bookmarkUrl(raw) {
+        try {
+            const value = new URL(raw);
+            for (const key of [...value.searchParams.keys()]) {
+                if (!/^(gnmkdm|layout)$/i.test(key)) value.searchParams.delete(key);
+            }
+            return value.href;
+        } catch (_) {
+            return "";
+        }
+    }
+
+    function serviceLinks() {
+        const found = {};
+        const diagnostics = {anchorCount: 0, routeMatches: {}, labelMatches: {}};
+        for (const item of docs) {
+            const anchors = item.doc.querySelectorAll ? item.doc.querySelectorAll("a[href]") : [];
+            for (const anchor of anchors) {
+                diagnostics.anchorCount++;
+                try {
+                    const value = new URL(anchor.href, item.doc.location.href);
+                    if (!/^https?:$/.test(value.protocol)) continue;
+                    const routeMatch = Object.keys(routes).find(key => routes[key].test(value.pathname));
+                    const labelMatch = Object.keys(pageLabels).find(key => pageLabels[key].test(anchor.innerText || anchor.textContent || ""));
+                    if (routeMatch) diagnostics.routeMatches[routeMatch] = (diagnostics.routeMatches[routeMatch] || 0) + 1;
+                    if (labelMatch) diagnostics.labelMatches[labelMatch] = (diagnostics.labelMatches[labelMatch] || 0) + 1;
+                    const route = routeMatch || labelMatch;
+                    if (route && !found[route]) {
+                        const url = bookmarkUrl(value.href);
+                        if (url) found[route] = url;
+                    }
+                } catch (_) {
+                    // Ignore malformed or non-http links from the portal menu.
+                }
+            }
+        }
+        return {links: found, diagnostics};
     }
 
     function fullHtml(doc) {
@@ -110,11 +157,17 @@
     }
 
     const page = new URL(d.doc.location.href);
+    const discoveredLinks = kind === "LOGIN"
+        ? serviceLinks()
+        : {links: {}, diagnostics: {anchorCount: 0, routeMatches: {}, labelMatches: {}}};
     const result = {
         student,
         term,
         login: false,
-        url: match && match.test(page.pathname) ? (() => {
+        title: d.doc.title || "",
+        routeMatched: Boolean(match && match.test(page.pathname)),
+        recognizedByTitle: titleMatches(d),
+        url: (match && match.test(page.pathname)) || titleMatches(d) ? (() => {
             const bookmark = new URL(page.origin + page.pathname);
             for (const key of ["gnmkdm", "layout"]) {
                 const value = page.searchParams.get(key);
@@ -123,7 +176,9 @@
             return bookmark.href;
         })() : "",
         total: Number(((d.doc.querySelector(".ui-paging-info,.pagination-info,.bootgrid-footer")?.innerText || "").match(/共\s*([\d,]+)\s*条/)?.[1] || "0").replace(/,/g, "")),
-        html: cleanedBody(d.doc)
+        html: cleanedBody(d.doc),
+        links: discoveredLinks.links,
+        linkDiagnostics: discoveredLinks.diagnostics
     };
 
     if (kind === "LOGIN") {
@@ -158,7 +213,7 @@
         return result;
     }
 
-    if (!result.url || kind === "CREDITS" || (kind !== "GRADES" && !term)) return result;
+    if (!result.url || !match?.test(page.pathname) || kind === "CREDITS" || (kind !== "GRADES" && !term)) return result;
 
     // Query the school's own endpoint with the selected term. The DOM result remains available as a fallback.
     const url = new URL(result.url);
@@ -170,6 +225,7 @@
         const timer = setTimeout(() => controller.abort(), 15000);
         const items = [];
         let expected = 0;
+        let failed = false;
         try {
             for (let index = 1; index <= 40; index++) {
                 const body = new URLSearchParams({
@@ -182,7 +238,10 @@
                     doType: "query"
                 });
                 const res = await fetch(url, {method: "POST", body, mode: "same-origin", redirect: "error", signal: controller.signal, headers: {"X-Requested-With": "XMLHttpRequest"}});
-                if (!res.ok) break;
+                if (!res.ok) {
+                    failed = true;
+                    break;
+                }
                 const data = await res.json();
                 const pageItems = Array.isArray(data.kbList) ? data.kbList : data.items;
                 expected = Math.max(expected, Number(data.totalResult) || 0);
@@ -197,10 +256,12 @@
                 }
             }
         } catch (_) {
-            // The existing page remains available to the HTML reader.
+            failed = true;
         } finally {
             clearTimeout(timer);
-            if (!window[ticket]) window[ticket] = {incomplete: expected > items.length || items.length > 0};
+            if (!window[ticket]) {
+                window[ticket] = {incomplete: failed || expected > items.length || items.length > 0};
+            }
         }
     })();
     result.ticket = ticket;

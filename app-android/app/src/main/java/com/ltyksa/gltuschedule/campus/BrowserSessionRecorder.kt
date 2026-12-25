@@ -306,7 +306,15 @@ class BrowserSessionRecorder(private val context: Context) {
                             array.put(if (item is String) sanitizeText(item).take(200) else item)
                         }
                     }
-                    is String -> if (key.contains("url", ignoreCase = true)) safeUrl(value) else sanitizeText(value).take(200)
+                    is String -> when {
+                        key == "stage" || key == "exceptionType" || key == "diagnosticCode" ||
+                            key == "snapshotError" || key == "snapshotWarning" ->
+                            value.takeIf { DIAGNOSTIC_TOKEN.matches(it) } ?: "unknown"
+                        key == "reason" -> value.takeIf { it in SAFE_DIAGNOSTIC_REASONS } ?: "unknown"
+                        key == "source" -> value.takeIf { it in setOf("portal_menu", "bookmark") } ?: "unknown"
+                        key.contains("url", ignoreCase = true) -> safeUrl(value)
+                        else -> sanitizeText(value).take(200)
+                    }
                     else -> value
                 },
             )
@@ -376,6 +384,19 @@ class BrowserSessionRecorder(private val context: Context) {
     }
 
     private companion object {
+        val DIAGNOSTIC_TOKEN = Regex("[A-Za-z][A-Za-z0-9_]{0,79}")
+        val SAFE_DIAGNOSTIC_REASONS = setOf(
+            "结果为空或分页未加载完整",
+            "分页数据未完整加载",
+            "部分记录未能解析",
+            "课表页面没有可识别的课程",
+            "无法核实账号，请手动刷新",
+            "登录已失效，请在学校网页重新登录",
+            "学校账号已变更，请从校园生活重新关联账号",
+            "网页已跳转，请在结果页重试",
+            "学号与当前账号不一致，请切换学校账号",
+            "课表接口数据未读取完整，且页面内容无法解析。请重新查询课表。",
+        )
         const val MAX_SNIPPETS = 2
         const val MAX_SNIPPET_CHARS = 12000
         const val MAX_SNIPPET_ROWS = 24

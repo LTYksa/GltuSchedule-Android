@@ -1,5 +1,6 @@
 package com.ltyksa.gltuschedule.campus
 
+import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ltyksa.gltuschedule.notification.ClassReminderScheduler
 import java.time.LocalDateTime
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private fun Double.pretty() = "%.2f".format(java.util.Locale.ROOT, this).trimEnd('0').trimEnd('.')
 
@@ -86,7 +89,7 @@ fun CampusScreen(
     model: CampusModel,
     service: Service?,
     open: (Service) -> Unit,
-    portal: (Service?) -> Unit,
+    portal: (Service?, Boolean) -> Unit,
 ) {
     key(model.owner) {
         val exams by remember { model.exams() }.collectAsStateWithLifecycle(emptyList())
@@ -103,6 +106,7 @@ fun CampusScreen(
             }
         val colors = MaterialTheme.colorScheme
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val earned = grades.earned()
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -112,7 +116,7 @@ fun CampusScreen(
             if (service == null) {
                 item {
                     Surface(
-                        onClick = { portal(null) },
+                        onClick = { portal(null, true) },
                         shape = RoundedCornerShape(22.dp),
                         color = colors.primaryContainer,
                     ) {
@@ -133,6 +137,50 @@ fun CampusScreen(
                                 )
                             }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "学校登录")
+                        }
+                    }
+                }
+                if (model.syncState.active || model.syncState.finished) {
+                    item {
+                        Surface(
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceContainerLow,
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("校园信息同步", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Text("${(model.syncState.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { model.syncState.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Text(model.syncState.message, style = MaterialTheme.typography.bodySmall)
+                                model.syncState.items.forEach { item ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "${when (item.state) {
+                                                SyncItemState.SUCCESS -> "✓"
+                                                SyncItemState.FAILED -> "!"
+                                                SyncItemState.RUNNING -> "…"
+                                                SyncItemState.WAITING_REVIEW -> "?"
+                                                SyncItemState.PENDING -> "·"
+                                                SyncItemState.INCLUDED_WITH_GRADES -> "↳"
+                                            }} ${item.service.title}${item.detail.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (item.state == SyncItemState.FAILED) colors.error else colors.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (item.state == SyncItemState.FAILED) {
+                                            TextButton(
+                                                enabled = !model.syncState.active,
+                                                onClick = { portal(item.service, false) },
+                                            ) { Text("重试") }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -161,15 +209,6 @@ fun CampusScreen(
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ServiceCard(
-                            Service.UPDATE,
-                            Icons.Default.Sync,
-                            Color(0xFF299775),
-                            if (model.interval == 0) "仅手动更新" else "每 ${model.interval} 小时",
-                            model.lastUpdate,
-                            Modifier.weight(1f),
-                            open,
-                        )
-                        ServiceCard(
                             Service.CREDITS,
                             Icons.Default.WorkspacePremium,
                             Color(0xFF9471CF),
@@ -188,6 +227,33 @@ fun CampusScreen(
                         },
                         trailingContent = { Switch(model.debug, { model.debug = it }) },
                     )
+                    if (model.debug && model.bound) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                enabled = !model.syncState.active,
+                                onClick = {
+                                    scope.launch {
+                                        val recorder = BrowserSessionRecorder(context)
+                                        recorder.start(model.bookmark(Service.UPDATE).orEmpty())
+                                        if (!model.runAutomaticSync(context, force = true, recorder = recorder)) {
+                                            model.message = "没有可用的课表书签，无法模拟自动更新"
+                                        }
+                                    }
+                                },
+                            ) { Text("模拟自动更新") }
+                            model.debugFile?.let { file ->
+                                TextButton(onClick = {
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "分享 Debug 文件"))
+                                }) { Text("分享 Debug") }
+                            }
+                        }
+                    }
                     if (model.bound || model.owner != "local")
                         TextButton(onClick = model::signOut, enabled = !model.busy) {
                             Text("退出学校账号")
@@ -201,7 +267,7 @@ fun CampusScreen(
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        FilledTonalButton(onClick = { portal(service) }, enabled = !model.busy) {
+                        FilledTonalButton(onClick = { portal(service, false) }, enabled = !model.busy) {
                             Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                             Text(
                                 when (service) {
@@ -341,7 +407,7 @@ fun CampusScreen(
                             if (grades.isEmpty()) "尚未同步成绩" else "已获 ${earned.pretty()} 学分",
                             "按已同步的通过成绩统计，同一课程代码只计一次。毕业认定以教务系统为准。",
                         )
-                        TextButton(onClick = { portal(Service.GRADES) }) { Text("刷新各学期成绩") }
+                        TextButton(onClick = { portal(Service.GRADES, false) }) { Text("刷新各学期成绩") }
                     }
                     if (targets.isEmpty()) item { Text("尚未读取培养方案，毕业要求与剩余学分暂不可用。") }
                     items(targets) { t ->
