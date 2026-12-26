@@ -6,6 +6,7 @@ import com.ltyksa.gltuschedule.data.HolidaySync
 import com.ltyksa.gltuschedule.data.SemesterStore
 import com.ltyksa.gltuschedule.di.AppContainer
 import com.ltyksa.gltuschedule.notification.ClassReminderScheduler
+import com.ltyksa.gltuschedule.widget.WidgetDataSource
 import com.ltyksa.gltuschedule.widget.WidgetDataHolder
 import com.ltyksa.gltuschedule.widget.WidgetRefreshScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -23,16 +24,22 @@ class GltuScheduleApp : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // 注入小部件数据源（Room 实现）
-        WidgetDataHolder.source = container.widgetDataSource
-
-        // 排小部件的「准点刷新」（23:30 翻明天 / 最后一节课下课报休息）
-        runCatching { WidgetRefreshScheduler.schedule(this) }
-
-        // 上课提醒通知渠道
+        // 实时通知进度广播可能冷启动进程，按需打开 Room。
+        WidgetDataHolder.source = WidgetDataSource { day, monday ->
+            container.widgetDataSource.load(day, monday)
+        }
         ClassReminderScheduler.ensureChannel(this)
+    }
 
+    private var maintenanceStarted = false
+
+    /** 主界面每个进程只兜底一次。开机、每日维护和课程变更有独立调度入口。 */
+    @androidx.annotation.MainThread
+    fun onFirstActivityStart() {
+        if (maintenanceStarted) return
+        maintenanceStarted = true
         appScope.launch {
+            runCatching { WidgetRefreshScheduler.schedule(this@GltuScheduleApp) }
             // 1) 刷新内置作息节次表
             container.scheduleRepository.refreshTimeSlots()
 

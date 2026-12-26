@@ -45,14 +45,13 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,9 +88,8 @@ import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.ltyksa.gltuschedule.GltuScheduleApp
 import com.ltyksa.gltuschedule.campus.*
 import com.ltyksa.gltuschedule.data.BackgroundImageStore
 import com.ltyksa.gltuschedule.data.Classroom
@@ -129,6 +127,8 @@ private val MAKEUP_COLOR = Color(0xFFB26A00)
 
 @Composable
 fun ScheduleScreen(
+    viewModel: ScheduleViewModel,
+    drawerState: DrawerState,
     campus: CampusModel,
     onCampus: () -> Unit,
     onExams: () -> Unit,
@@ -136,28 +136,19 @@ fun ScheduleScreen(
     onEditCourse: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val app = context.applicationContext as GltuScheduleApp
-    val viewModel: ScheduleViewModel = viewModel { ScheduleViewModel(app) }
     val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     val week by viewModel.selectedWeek.collectAsStateWithLifecycle()
-    // 今天实际是第几周 —— 与 week（正在浏览的周）不同，侧边栏「设置当前周次」要用这个
-    val currentWeek by viewModel.currentWeek.collectAsStateWithLifecycle()
     val semester by viewModel.semesterName.collectAsStateWithLifecycle()
     val mode by viewModel.viewMode.collectAsStateWithLifecycle()
     val timeSlots by viewModel.visibleTimeSlots.collectAsStateWithLifecycle()
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val dayOrder by viewModel.dayOrder.collectAsStateWithLifecycle()
-    val maxPeriods by viewModel.maxPeriods.collectAsStateWithLifecycle()
     val weekStart by viewModel.weekStart.collectAsStateWithLifecycle()
     val showAllWeeks by viewModel.showAllWeeks.collectAsStateWithLifecycle()
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val firstMonday by viewModel.firstMonday.collectAsStateWithLifecycle()
-    val startDate by viewModel.startDateRaw.collectAsStateWithLifecycle()
     val blockSettings by viewModel.blockSettings.collectAsStateWithLifecycle()
     val makeupRules by viewModel.makeupRules.collectAsStateWithLifecycle()
-    val makeupRuleList by viewModel.makeupRuleList.collectAsStateWithLifecycle()
     val effectiveDates by viewModel.effectiveDates.collectAsStateWithLifecycle()
     val allCourses by viewModel.allCourses.collectAsStateWithLifecycle()
     val hasBackground by viewModel.hasBackground.collectAsStateWithLifecycle()
@@ -170,8 +161,18 @@ fun ScheduleScreen(
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val drawerWidth = with(LocalDensity.current) { (windowWidth * .82f).toDp().coerceAtMost(360.dp) }
 
-    val background by produceState<ImageBitmap?>(null, context, bgVersion) {
-        value = withContext(Dispatchers.IO) { BackgroundImageStore.loadScaled(context)?.asImageBitmap() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val background by produceState<ImageBitmap?>(null, lifecycleOwner, hasBackground, bgVersion) {
+        if (!hasBackground) return@produceState
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                value = withContext(Dispatchers.IO) { BackgroundImageStore.loadScaled(context)?.asImageBitmap() }
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                // 停止显示时释放引用，避免回收仍在绘制的 Bitmap。
+                value = null
+            }
+        }
     }
 
     // 假期数据版本号：后台同步完成 / 手动同步 / 改开关后会 +1，用来触发下面的重算
@@ -179,6 +180,9 @@ fun ScheduleScreen(
 
     val today by viewModel.today.collectAsStateWithLifecycle()
     val exams by remember(campus, campus.owner) { campus.exams() }.collectAsStateWithLifecycle(emptyList())
+    val examsByDay = remember(exams, campus.owner) { scheduleExams(exams.filter { it.owner == campus.owner }) }
+    var selectedExam by remember(campus.owner) { mutableStateOf<ExamSelection?>(null) }
+    val allSlots by viewModel.timeSlots.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = week - 1) { WEEK_COUNT }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { viewModel.selectWeek(it + 1) }
@@ -193,7 +197,6 @@ fun ScheduleScreen(
     LaunchedEffect(Unit) { viewModel.refreshSemesterInfo() }
 
     // 从后台回到前台时重读设置与"今天"（跨零点后日期高亮才会跟着变）
-    val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshSemesterInfo()
@@ -207,28 +210,9 @@ fun ScheduleScreen(
         drawerState = drawerState,
         drawerContent = {
             ScheduleSettingsDrawer(
+                viewModel = viewModel,
                 modifier = Modifier.requiredWidth(drawerWidth),
-                semesterLabel = semester.ifBlank { "未设置学期" },
-                maxPeriods = maxPeriods,
-                weekStart = weekStart,
-                showAllWeeks = showAllWeeks,
-                themeMode = themeMode,
-                startDate = startDate,
-                makeupRules = makeupRuleList,
-                currentWeek = currentWeek,
-                hasBackground = hasBackground,
                 onClose = { scope.launch { drawerState.close() } },
-                onMaxPeriodsChange = viewModel::setMaxPeriods,
-                onWeekStartChange = viewModel::setWeekStart,
-                onShowAllWeeksChange = viewModel::setShowAllWeeks,
-                onThemeModeChange = viewModel::setThemeMode,
-                onSetStartDate = viewModel::setStartDate,
-                onSetSemesterName = viewModel::setSemesterName,
-                onSetCurrentWeek = viewModel::setCurrentWeek,
-                onSetMakeupOverride = viewModel::setMakeupOverride,
-                onClearMakeupOverride = viewModel::clearMakeupOverride,
-                onSaveBackgroundBitmap = { bmp -> viewModel.setBackgroundBitmap(bmp) },
-                onClearBackground = viewModel::clearBackground,
             )
         },
     ) {
@@ -309,7 +293,6 @@ fun ScheduleScreen(
                         val selectedDayBlocked = selectedIndex >= 0 && blockedDays.getOrNull(selectedIndex) == true
 
                         Column(Modifier.fillMaxSize()) {
-                            ExamStrip(exams, if (mode == ScheduleViewMode.WEEK) weekDates else listOf(weekDates[selectedIndex]), onExams)
                             if (mode == ScheduleViewMode.WEEK) {
                                 WeekDateRow(
                                     dates = weekDates,
@@ -324,6 +307,8 @@ fun ScheduleScreen(
                                 )
                                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f))
                                 WeekGridView(
+                                    examsByDay = examsByDay,
+                                    onExamClick = { selectedExam = it },
                                     courses = allCourses,
                                     timeSlots = timeSlots,
                                     dayOrder = dayOrder,
@@ -350,6 +335,9 @@ fun ScheduleScreen(
                                 val dayLabel = "${date.monthValue}月${date.dayOfMonth}日 ${weekdayLabel(selectedDay)}"
                                 DayListView(
                                     dayLabel = dayLabel,
+                                    exams = examsByDay[date].orEmpty(),
+                                    slots = allSlots,
+                                    onExamClick = { selectedExam = it },
                                     courses = dayCourses,
                                     currentWeek = selectedSourceWeek,
                                     holidayName = selectedDayLabel,
@@ -378,6 +366,15 @@ fun ScheduleScreen(
             firstMonday = firstMonday,
             onPick = { goToWeek(it); showWeekPicker = false },
             onDismiss = { showWeekPicker = false },
+        )
+    }
+
+    selectedExam?.let { selection ->
+        ExamDetails(
+            selection = selection,
+            onDismiss = { selectedExam = null },
+            onCourse = { selectedExam = null; origin = null; detailCourse = it },
+            onExams = { selectedExam = null; onExams() },
         )
     }
 
@@ -556,7 +553,9 @@ private fun WeekDateRow(
 // ===================== 周视图网格 =====================
 
 @Composable
-private fun WeekGridView(
+internal fun WeekGridView(
+    examsByDay: Map<LocalDate, List<ScheduledExam>>,
+    onExamClick: (ExamSelection) -> Unit,
     /** 全部课程。**不能预筛周次** —— 调休日的周次要按源日期算。 */
     courses: List<Course>,
     timeSlots: List<TimeSlot>,
@@ -571,7 +570,11 @@ private fun WeekGridView(
     onCourseClick: (Course, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (timeSlots.isEmpty()) {
+    val fontScale = LocalDensity.current.fontScale
+    val axis = remember(timeSlots, weekDates, examsByDay, fontScale) {
+        ExamTimeline(timeSlots, weekDates.flatMap { examsByDay[it].orEmpty() }, fontScale.coerceAtLeast(1f))
+    }
+    if (axis.height == 0f) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text("作息节次未初始化", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -590,12 +593,12 @@ private fun WeekGridView(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(ROW_H * timeSlots.size),
+                    .height(ROW_H * axis.height),
             ) {
                 timeSlots.forEachIndexed { row, _ ->
                     Box(
                         modifier = Modifier
-                            .offset(x = TIME_COL_W, y = ROW_H * row)
+                            .offset(x = TIME_COL_W, y = ROW_H * axis.rows[row])
                             .width(dayColW * 7)
                             .height(0.5.dp)
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)),
@@ -605,7 +608,7 @@ private fun WeekGridView(
                     modifier = Modifier
                         .offset(x = TIME_COL_W, y = 0.dp)
                         .width(0.5.dp)
-                        .height(ROW_H * timeSlots.size)
+                        .height(ROW_H * axis.height)
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)),
                 )
 
@@ -613,7 +616,7 @@ private fun WeekGridView(
                 timeSlots.forEachIndexed { row, slot ->
                     Box(
                         modifier = Modifier
-                            .offset(x = 0.dp, y = ROW_H * row)
+                            .offset(x = 0.dp, y = ROW_H * axis.rows[row])
                             .size(TIME_COL_W, ROW_H),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -638,13 +641,13 @@ private fun WeekGridView(
                 dayOrder.forEachIndexed { colIdx, (_, _) ->
                     val date = weekDates.getOrNull(colIdx) ?: return@forEachIndexed
                     // 被屏蔽的日期不排课（调休日不会被屏蔽，见 HolidayManager.isBlockedPure）
-                    if (blockedDaysByIndex.getOrNull(colIdx) == true) return@forEachIndexed
+                    val blocked = blockedDaysByIndex.getOrNull(colIdx) == true
 
                     val eff = effectiveDates[date] ?: date
                     val isMakeup = eff != date
                     val effWeek = teachingWeek(firstMonday, eff)
 
-                    val raw = courses.filter {
+                    val raw = if (blocked) emptyList() else courses.filter {
                         it.dayOfWeek == eff.dayOfWeek && rowIndexOf(it.startIndex) >= 0
                     }
                     val current = raw.filter { it.occursOnWeek(effWeek) }
@@ -656,7 +659,6 @@ private fun WeekGridView(
                         emptyList()
                     }
                     val ordered = current + others
-                    if (ordered.isEmpty()) return@forEachIndexed
 
                     ordered.sortedBy { rowIndexOf(it.startIndex) }
                         .groupBy { rowIndexOf(it.startIndex) }
@@ -672,9 +674,9 @@ private fun WeekGridView(
                                 CourseGridCell(
                                     course = course,
                                     x = TIME_COL_W + dayColW * colIdx + laneW * lane,
-                                    y = ROW_H * rowStart,
+                                    y = ROW_H * axis.rows[rowStart],
                                     width = laneW,
-                                    height = ROW_H * (endRow - rowStart + 1),
+                                    height = ROW_H * (axis.rows[endRow] - axis.rows[rowStart] + 1f),
                                     dimmed = lane >= currentCount,
                                     makeup = isMakeup,
                                     onWallpaper = onWallpaper,
@@ -682,6 +684,16 @@ private fun WeekGridView(
                                 )
                             }
                         }
+
+                    // 考试始终使用实际日期，覆盖课程时可从面板查看原课。
+                    examsByDay[date].orEmpty().forEach { item ->
+                        val selection = ExamSelection(item, current.filter { item.conflicts(it, timeSlots) })
+                        ExamGridCard(
+                            selection,
+                            Modifier.offset(x = TIME_COL_W + dayColW * colIdx, y = ROW_H * axis.position(item.start))
+                                .size(dayColW, ROW_H * axis.size(item)),
+                        ) { onExamClick(selection) }
+                    }
                 }
             }
         }
@@ -819,7 +831,10 @@ private fun CourseGridCell(
 // ===================== 日视图 =====================
 
 @Composable
-private fun DayListView(
+internal fun DayListView(
+    exams: List<ScheduledExam>,
+    slots: List<TimeSlot>,
+    onExamClick: (ExamSelection) -> Unit,
     dayLabel: String,
     courses: List<Course>,
     currentWeek: Int,
@@ -877,7 +892,8 @@ private fun DayListView(
                 )
             }
         }
-        if (blocked) {
+        val entries = remember(courses, exams, slots, blocked) { dayItems(courses, exams, slots, blocked) }
+        if (blocked && entries.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalTabPadding.current.calculateBottomPadding())
@@ -890,14 +906,14 @@ private fun DayListView(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    "可在课表设置里调整节假日屏蔽方式",
+                    "可在设置中的「假期与调休」调整屏蔽方式",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             return
         }
-        if (courses.isEmpty()) {
+        if (entries.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalTabPadding.current.calculateBottomPadding())
@@ -916,20 +932,34 @@ private fun DayListView(
                 start = 8.dp, end = 12.dp, bottom = LocalTabPadding.current.calculateBottomPadding() + 16.dp,
             ),
         ) {
-            items(courses, key = { it.id * 1000 + it.startIndex }, contentType = { "course" }) { c ->
-                DayCourseRow(
-                    course = c,
-                    dimmed = !c.occursOnWeek(currentWeek),
-                    onWallpaper = onWallpaper,
-                    onClick = { onCourseClick(c, it) },
-                )
+            items(entries, key = {
+                when (it) {
+                    is DayItem.Lesson -> "course:${it.course.id}:${it.course.startIndex}"
+                    is DayItem.ExamEntry -> "exam:${it.item.exam.key}"
+                }
+            }) { entry ->
+                when (entry) {
+                    is DayItem.Lesson -> DayCourseRow(
+                        course = entry.course,
+                        slots = slots,
+                        dimmed = !entry.course.occursOnWeek(currentWeek),
+                        onWallpaper = onWallpaper,
+                        onClick = { onCourseClick(entry.course, it) },
+                    )
+                    is DayItem.ExamEntry -> ExamDayCard(entry.item) {
+                        val conflicts = courses.filter {
+                            !blocked && it.occursOnWeek(currentWeek) && entry.item.conflicts(it, slots)
+                        }
+                        onExamClick(ExamSelection(entry.item, conflicts))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun DayCourseRow(course: Course, dimmed: Boolean, onWallpaper: Boolean, onClick: (Rect) -> Unit) {
+private fun DayCourseRow(course: Course, slots: List<TimeSlot>, dimmed: Boolean, onWallpaper: Boolean, onClick: (Rect) -> Unit) {
     val accent = if (dimmed) DIM_GRAY else CourseColor.of(course.name)
     val rowFill = when {
         dimmed -> 0.10f
@@ -947,7 +977,7 @@ private fun DayCourseRow(course: Course, dimmed: Boolean, onWallpaper: Boolean, 
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                GltuTimeTable.byIndex(course.startIndex)?.startTime ?: "",
+                slots.firstOrNull { it.index == course.startIndex }?.startTime ?: "",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -961,7 +991,7 @@ private fun DayCourseRow(course: Course, dimmed: Boolean, onWallpaper: Boolean, 
                     ),
             )
             Text(
-                GltuTimeTable.byIndex(course.endIndex)?.endTime ?: "",
+                slots.firstOrNull { it.index == course.endIndex }?.endTime ?: "",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

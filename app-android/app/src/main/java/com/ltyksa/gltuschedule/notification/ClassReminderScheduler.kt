@@ -16,6 +16,7 @@ import android.content.Intent
 import com.ltyksa.gltuschedule.data.GltuTimeTable
 import com.ltyksa.gltuschedule.data.HolidayManager
 import com.ltyksa.gltuschedule.data.HolidaySync
+import com.ltyksa.gltuschedule.widget.WidgetRefreshScheduler
 import com.ltyksa.gltuschedule.data.SemesterStore
 import com.ltyksa.gltuschedule.database.AppDatabase
 import com.ltyksa.gltuschedule.database.mapper.toDomain
@@ -713,6 +714,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
                     SemesterStore.firstWeekMonday(context),
                 )
                 ClassReminderScheduler.scheduleDailyMaintenanceAlarm(context)
+                WidgetRefreshScheduler.schedule(context)
             } catch (_: Exception) {
                 // The next app start or daily maintenance can rebuild the alarms.
             } finally {

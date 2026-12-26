@@ -1,6 +1,5 @@
 // GLTU 课表 App —— 根界面导航
-// 一级页面（课表/今日/设置）显示底部导航；二级页面（导入/分享/编辑）统一显示
-// 置顶返回栏（TopAppBar + 返回箭头），并隐藏底部导航，避免层级混淆。
+// 一级页面显示底部导航。二级页面使用返回栏，教务浏览器自带工具栏。
 // 「关于」已并入设置页，不再单独占底部标签。
 package com.ltyksa.gltuschedule.ui.navigation
 
@@ -19,6 +18,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -48,8 +49,10 @@ import com.ltyksa.gltuschedule.campus.*
 import com.ltyksa.gltuschedule.ui.edit.EditCourseScreen
 import com.ltyksa.gltuschedule.ui.import.WebImportScreen
 import com.ltyksa.gltuschedule.ui.schedule.ScheduleScreen
+import com.ltyksa.gltuschedule.ui.schedule.ScheduleViewModel
+import com.ltyksa.gltuschedule.ui.settings.SettingsPage
+import com.ltyksa.gltuschedule.ui.settings.SettingsDetail
 import com.ltyksa.gltuschedule.ui.settings.CourseReminderAppearanceScreen
-import com.ltyksa.gltuschedule.ui.settings.CourseReminderScreen
 import com.ltyksa.gltuschedule.ui.settings.SettingsScreen
 import com.ltyksa.gltuschedule.ui.share.CourseShareScreen
 import com.ltyksa.gltuschedule.ui.today.TodayScreen
@@ -80,7 +83,6 @@ object Routes {
 
     const val WEB_IMPORT = "web_import"
     const val SHARE = "share"
-    const val COURSE_REMINDER = "course_reminder"
     const val COURSE_REMINDER_APPEARANCE = "course_reminder_appearance"
     const val EDIT_COURSE = "edit_course"
     const val EDIT_COURSE_ARG = "edit_course/{courseId}"
@@ -97,10 +99,9 @@ object Routes {
             route == PORTAL -> "学校登录"
             route in Service.entries.map { it.name } -> Service.valueOf(route).title
             route == WEB_IMPORT -> "教务系统导入"
-            route == COURSE_REMINDER -> "课程提醒"
             route == COURSE_REMINDER_APPEARANCE -> "通知外观"
             route == SHARE -> "课表分享"
-            else -> ""
+            else -> SettingsPage.entries.firstOrNull { it.route == route }?.title.orEmpty()
         }
 
     /** 是否是二级页面（需要返回栏）。 */
@@ -116,6 +117,11 @@ fun ScheduleApp() {
     val currentRoute = backStackEntry?.destination?.route
     val secondary = Routes.isSecondary(currentRoute)
     val campus: CampusModel = viewModel()
+    val schedule: ScheduleViewModel = viewModel()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerVisible = currentRoute == AppDestination.SCHEDULE.route &&
+        (drawerState.isOpen || drawerState.targetValue == DrawerValue.Open)
+    val browser = currentRoute == Routes.WEB_IMPORT || currentRoute == Routes.CAMPUS_SYNC || currentRoute == Routes.PORTAL
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(currentRoute, lifecycle) {
@@ -139,7 +145,7 @@ fun ScheduleApp() {
         }
         Scaffold(
             topBar = {
-                if (secondary) {
+                if (secondary && !browser) {
                     TopAppBar(
                         title = {
                             Text(Routes.titleOf(currentRoute), fontWeight = FontWeight.SemiBold)
@@ -158,7 +164,7 @@ fun ScheduleApp() {
                 }
             },
             bottomBar = {
-                if (!secondary) {
+                if (!secondary && !drawerVisible) {
                     MochiTabBar(
                         selectedIndex = AppDestination.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0),
                         items = tabs,
@@ -187,7 +193,7 @@ fun ScheduleApp() {
                             MaterialTheme.colorScheme.background,
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = .45f),
                         )))
-                        .then(if (secondary) Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()
+                        .then(if (secondary && !browser) Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()
                             else Modifier)
                         .clipToBounds(),
                     enterTransition = {
@@ -201,6 +207,8 @@ fun ScheduleApp() {
                     // ---------- 一级页面 ----------
                     composable(AppDestination.SCHEDULE.route) {
                         ScheduleScreen(
+                            viewModel = schedule,
+                            drawerState = drawerState,
                             campus = campus,
                             onCampus = { navController.navigate(Routes.CAMPUS) { launchSingleTop = true } },
                             onExams = { navController.navigate(Service.EXAMS.name) },
@@ -215,15 +223,24 @@ fun ScheduleApp() {
                         )
                     }
                     composable(AppDestination.SETTINGS.route) {
-                        SettingsScreen(
-                            onNavigateToWebImport = {
-                                campus.message = ""
-                                navController.navigate(Routes.WEB_IMPORT)
-                            },
-                            onNavigateToShare = { navController.navigate(Routes.SHARE) },
-                            onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
-                            onNavigateToCourseReminder = { navController.navigate(Routes.COURSE_REMINDER) },
-                        )
+                        SettingsScreen(schedule) { page ->
+                            navController.navigate(page.route)
+                        }
+                    }
+                    SettingsPage.entries.forEach { page ->
+                        composable(page.route) {
+                            SettingsDetail(
+                                page = page,
+                                schedule = schedule,
+                                onNavigateToWebImport = {
+                                    campus.message = ""
+                                    navController.navigate(Routes.WEB_IMPORT)
+                                },
+                                onNavigateToShare = { navController.navigate(Routes.SHARE) },
+                                onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
+                                onNavigateToAppearance = { navController.navigate(Routes.COURSE_REMINDER_APPEARANCE) },
+                            )
+                        }
                     }
 
                     // ---------- 二级页面（置顶返回栏） ----------
@@ -247,11 +264,6 @@ fun ScheduleApp() {
                         }
                     }
                     composable(Routes.SHARE) { CourseShareScreen(onDone = { navController.navigateUp() }) }
-                    composable(Routes.COURSE_REMINDER) {
-                        CourseReminderScreen(
-                            onNavigateToAppearance = { navController.navigate(Routes.COURSE_REMINDER_APPEARANCE) },
-                        )
-                    }
                     composable(Routes.COURSE_REMINDER_APPEARANCE) {
                         CourseReminderAppearanceScreen()
                     }

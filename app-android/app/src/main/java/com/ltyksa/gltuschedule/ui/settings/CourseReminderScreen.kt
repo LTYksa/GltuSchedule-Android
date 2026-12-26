@@ -25,12 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +72,8 @@ import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSwitch
+import com.ltyksa.gltuschedule.ui.common.SettingsGroup
+import com.ltyksa.gltuschedule.ui.common.SettingsHeading
 
 @Composable
 fun CourseReminderScreen(
@@ -164,8 +163,8 @@ fun CourseReminderScreen(
     ) {
         ReminderCard {
             ReminderSwitchRow(
-                title = "开启提醒",
-                summary = "管理课前、课中和次日提醒",
+                title = "课程提醒",
+                summary = if (masterEnabled) "已开启，可分别调整下方提醒" else "开启后设置课前、课中和次日提醒",
                 checked = masterEnabled,
                 onCheckedChange = { enabled ->
                     if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
@@ -645,29 +644,15 @@ fun CourseReminderAppearanceScreen(
 
 @Composable
 private fun ReminderCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MochiRoundedRectangle(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        content = content,
-    )
+    SettingsGroup(content)
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(start = 8.dp, top = 4.dp),
-    )
-}
+private fun SectionTitle(text: String) = SettingsHeading(text)
 
 @Composable
 private fun CardDivider() {
-    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
 }
 
 @Composable

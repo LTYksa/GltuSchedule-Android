@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.ltyksa.gltuschedule.campus.*
 import com.ltyksa.gltuschedule.ui.common.GlassDialog
 import com.ltyksa.gltuschedule.ui.common.ScheduleButton
@@ -28,7 +30,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
-import ui.feice.mochi.basic.MochiProgressBar
 
 /** 教务系统入口（可切换）。 */
 private data class Entry(val url: String, val note: String)
@@ -56,6 +57,9 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
     var browsing by remember { mutableStateOf(bookmark != null || (fullSync && model.bound)) }
     var selectedEntry by remember { mutableStateOf(ENTRY_LIST.first().url) }
     var customUrl by remember { mutableStateOf("") }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+    var address by remember { mutableStateOf<android.net.Uri?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var prompt by remember { mutableStateOf(false) }
     var student by remember { mutableStateOf("") }
@@ -109,11 +113,20 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                 }
             webViewClient =
                 object : WebViewClient() {
+                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                        canGoBack = view.canGoBack()
+                        canGoForward = view.canGoForward()
+                        address = url?.let(android.net.Uri::parse)
+                    }
+
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        address = url?.let(android.net.Uri::parse)
                         if (recorder.active) recorder.recordNavigationStart(url.orEmpty())
                     }
 
                     override fun onPageFinished(view: WebView, url: String?) {
+                        canGoBack = view.canGoBack()
+                        canGoForward = view.canGoForward()
                         if (recorder.active) scope.launch { recorder.capture(view, "page_loaded") }
                     }
 
@@ -151,15 +164,18 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
             recorder.stop()
         }
     }
-    LaunchedEffect(webView, recording) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(webView, recording, lifecycleOwner) {
         if (!recording) return@LaunchedEffect
-        while (isActive && recorder.active) {
-            val poll = recorder.poll(webView)
-            if (poll.changed) {
-                kotlinx.coroutines.delay(350)
-                recorder.capture(webView, "interaction")
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive && recorder.active) {
+                val poll = recorder.poll(webView)
+                if (poll.changed) {
+                    kotlinx.coroutines.delay(350)
+                    recorder.capture(webView, "interaction")
+                }
+                kotlinx.coroutines.delay(250)
             }
-            kotlinx.coroutines.delay(250)
         }
     }
     LaunchedEffect(model.debug) {
@@ -283,14 +299,13 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
     }
     if (!browsing) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "桂林旅游学院 · 正方教务",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MochiIconButton(onClick = onDone, style = MochiButtonStyle.Text) { Icon(Icons.Default.Close, "关闭浏览器") }
+                Text("桂林旅游学院 · 正方教务", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
             Text(
                 if (service == null) "请在学校网页完成登录。应用只关联本地资料，不保存教务密码。"
                 else
@@ -383,101 +398,84 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
     BackHandler(enabled = model.review == null) {
         if (webView.canGoBack()) webView.goBack() else browsing = false
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ScheduleButton(style = MochiButtonStyle.Text,
-                onClick = {
-                    browsing = false
-                    webView.stopLoading()
+    val busy = model.busy || model.syncState.active
+    val action = when (service) {
+        null -> if (fullSync) "登录并同步全部" else "关联账号"
+        Service.UPDATE -> "预览课表"
+        else -> "同步${service.title.take(2)}"
+    }
+    // 普通页面保留两组悬浮工具。嵌套网页识别不到时，仍可从菜单手动读取。
+    val showAction by produceState(false, address, progress, busy) {
+        value = false
+        if (progress == 100 && !busy) {
+            value = service == null || webView.isServicePage(service)
+        }
+    }
+    SchoolBrowser(
+        webView = webView,
+        address = address ?: bookmark?.let(android.net.Uri::parse),
+        progress = progress,
+        busy = busy,
+        back = canGoBack,
+        forward = canGoForward,
+        action = action.takeIf { showAction },
+        onAction = { read() },
+        onClose = onDone,
+        status = {
+            if (model.syncState.active || model.syncState.finished) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Text(model.syncState.message, style = MaterialTheme.typography.bodySmall)
+                    if (model.syncState.items.any { it.state == SyncItemState.FAILED })
+                        Text(
+                            model.syncState.items.filter { it.state == SyncItemState.FAILED }.joinToString("、") { it.service.title },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                 }
-            ) {
-                Text("换入口")
             }
-            Text(
-                when {
-                    fullSync -> "登录后自动同步课表、考试、成绩和学分"
-                    service == null -> "登录后关联本机账号"
-                    service == Service.CREDITS -> "打开培养方案或学分统计"
-                    service == Service.UPDATE -> "打开个人课表并选好学期"
-                    else -> "打开${service.title}结果页"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            MochiIconButton(onClick = { webView.reload() }) { Icon(Icons.Default.Refresh, "刷新网页") }
+            if (model.message.isNotBlank())
+                Text(
+                    model.message,
+                    Modifier.padding(horizontal = 14.dp),
+                    color = MaterialTheme.colorScheme.error,
+                )
+        },
+    ) { dismiss ->
+        BrowserAction(action, !busy && progress == 100) {
+            dismiss()
+            read()
         }
-        when {
-            model.busy || model.syncState.active -> MochiProgressBar(Modifier.fillMaxWidth())
-            progress < 100 -> MochiProgressBar(progress / 100f, Modifier.fillMaxWidth())
-        }
-        if (model.syncState.active || model.syncState.finished) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
-                Text(model.syncState.message, style = MaterialTheme.typography.bodySmall)
-                if (model.syncState.items.any { it.state == SyncItemState.FAILED })
-                    Text(
-                        model.syncState.items.filter { it.state == SyncItemState.FAILED }.joinToString("、") { it.service.title },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-            }
+        BrowserAction("换入口", !busy) {
+            dismiss()
+            webView.stopLoading()
+            browsing = false
         }
         if (service == Service.UPDATE) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("手动标记当前页", style = MaterialTheme.typography.labelMedium)
-                ScheduleButton(
-                    enabled = !model.syncState.active && progress >= 100 && schoolUrl(webView.url.orEmpty()),
-                    onClick = ::markAndReadCurrentPage,
-                    modifier = Modifier.weight(1f),
-                ) { Text("保存地址并解析") }
+            BrowserAction("保存地址并解析", !busy && progress == 100 && schoolUrl(webView.url.orEmpty())) {
+                dismiss()
+                markAndReadCurrentPage()
             }
         }
-        AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxWidth())
-        if (model.message.isNotBlank())
-            Text(
-                model.message,
-                Modifier.padding(horizontal = 14.dp),
-                color = MaterialTheme.colorScheme.error,
-            )
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ScheduleButton(style = MochiButtonStyle.Text,
-                onClick = { if (webView.canGoBack()) webView.goBack() else browsing = false }
-            ) {
-                Text("后退")
+        if (model.debug) {
+            HorizontalDivider()
+            if (service != null) BrowserAction("检查当前页", !busy) {
+                dismiss()
+                read(true)
             }
-            if (model.debug && service != null)
-                ScheduleButton(style = MochiButtonStyle.Text, enabled = !model.busy, onClick = { read(true) }) { Text("检查当前页") }
-            if (model.debug) {
-                ScheduleButton(style = MochiButtonStyle.Text,
-                    onClick = {
-                        if (recorder.active) {
-                            recorder.stop()
-                            recording = false
-                        } else {
-                            recorder.start(webView.url.orEmpty())
-                            recording = true
-                            scope.launch { recorder.capture(webView, "recording_started") }
-                        }
-                    },
-                ) { Text(if (recorder.active) "停止记录" else "开始记录") }
-                ScheduleButton(style = MochiButtonStyle.Text, enabled = recorder.hasData(), onClick = ::exportSession) { Text("导出 Debug 文件") }
+            BrowserAction(if (recording) "停止记录" else "开始记录") {
+                dismiss()
+                if (recorder.active) {
+                    recorder.stop()
+                    recording = false
+                } else {
+                    recorder.start(webView.url.orEmpty())
+                    recording = true
+                    scope.launch { recorder.capture(webView, "recording_started") }
+                }
             }
-            ScheduleButton(
-                onClick = { read() },
-                enabled = !model.busy && progress == 100,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    if (model.busy) "读取中…"
-                    else
-                        when (service) {
-                            null -> if (fullSync) "登录并同步全部" else "已登录，关联账号"
-                            Service.UPDATE -> "预览课表"
-                            else -> "同步${service.title.take(2)}"
-                        }
-                )
+            BrowserAction("导出 Debug 文件", recorder.hasData()) {
+                dismiss()
+                exportSession()
             }
         }
     }
@@ -555,4 +553,9 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
             dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { model.diagnostics = null }) { Text("关闭") } },
         )
     }
+}
+
+@Composable
+private fun BrowserAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = onClick)
 }

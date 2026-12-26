@@ -24,11 +24,9 @@ class RoomWidgetDataSource(
         val today = LocalDate.now()
         val week = computeCurrentWeek(firstWeekMonday, today)
         val todayCourses = repository.getDayCoursesSync(day).filter { it.occursOnWeek(week) }
-        val weekCourses = repository.getWeekCoursesSync()
         return WidgetSchedule(
             currentWeek = week,
             todayCourses = todayCourses,
-            weekCourses = weekCourses,
         )
     }
 

@@ -39,6 +39,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -102,12 +103,14 @@ fun TodayScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(viewModel) {
-        while (true) {
-            val now = java.time.ZonedDateTime.now()
-            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-            delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1L))
-            viewModel.refreshToday()
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = java.time.ZonedDateTime.now()
+                val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1L))
+                viewModel.refreshToday()
+            }
         }
     }
 
@@ -129,10 +132,12 @@ fun TodayScreen(
         )
     }
 
-    val now by produceState(java.time.LocalDateTime.now(), today) {
-        while (true) {
-            value = java.time.LocalDateTime.now()
-            delay((60 - value.second) * 1000L)
+    val now by produceState(java.time.LocalDateTime.now(), today, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = java.time.LocalDateTime.now()
+                delay((60 - value.second) * 1000L)
+            }
         }
     }
     val next = agenda.firstOrNull { it.startAt > now }

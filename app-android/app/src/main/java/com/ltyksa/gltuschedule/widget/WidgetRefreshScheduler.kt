@@ -25,7 +25,10 @@ object WidgetRefreshScheduler {
     private const val RC_LAST = 0x7E57_1002
 
     /** 排下一次准点刷新（幂等，重复调用会覆盖同一批闹钟）。 */
+    @Synchronized
+    @androidx.annotation.WorkerThread
     fun schedule(context: Context) {
+        if (!ScheduleWidgetProvider.hasWidgets(context)) return cancel(context)
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val now = LocalDateTime.now()
 
@@ -41,14 +44,24 @@ object WidgetRefreshScheduler {
         val endAt = WidgetTiming.lastClassEndMillis(now, data?.todayCourses ?: emptyList())
         if (endAt != null) {
             setSafe(am, endAt, pi(context, RC_LAST))
+        } else {
+            cancelExisting(context, am, RC_LAST)
         }
     }
 
     /** 取消（关掉小部件时调用，省电）。 */
-    fun cancel(context: Context) {
+    private fun cancel(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        am.cancel(pi(context, RC_FLIP))
-        am.cancel(pi(context, RC_LAST))
+        cancelExisting(context, am, RC_FLIP)
+        cancelExisting(context, am, RC_LAST)
+    }
+
+    private fun cancelExisting(context: Context, am: AlarmManager, rc: Int) {
+        val intent = Intent(context, ScheduleWidgetProvider::class.java)
+            .setAction(ScheduleWidgetProvider.ACTION_REFRESH)
+        PendingIntent.getBroadcast(
+            context, rc, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )?.let { am.cancel(it) }
     }
 
     private fun pi(context: Context, rc: Int): PendingIntent {

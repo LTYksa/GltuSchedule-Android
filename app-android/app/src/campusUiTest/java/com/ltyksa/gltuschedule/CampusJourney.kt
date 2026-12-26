@@ -112,6 +112,75 @@ class CampusJourney {
     }
 
     @Test
+    fun sharedScheduleSettings() {
+        ui.onNodeWithContentDescription("设置").performClick()
+        ui.onNodeWithText("课表外观").performClick()
+        ui.onNodeWithText("课表显示节数").performClick()
+        ui.onAllNodesWithText("前 8 节").onLast().performClick()
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.onNodeWithContentDescription("课表").performClick()
+        ui.onNodeWithContentDescription("课表设置").performClick()
+        ui.onNodeWithText("前 8 节").assertIsDisplayed()
+        ui.onNodeWithContentDescription("设置").assertDoesNotExist()
+        capture("settings-drawer")
+        ui.onNodeWithText("课表显示节数").performClick()
+        ui.onNodeWithText("前 10 节").performClick()
+        ui.onNodeWithContentDescription("关闭侧边栏").performClick()
+        ui.onNodeWithContentDescription("设置").performClick()
+        ui.onNodeWithText("课表外观").performClick()
+        ui.onNodeWithText("前 10 节").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsAndBrowser() {
+        ui.onNodeWithContentDescription("设置").performClick()
+        ui.onNodeWithText("教务系统导入").assertDoesNotExist()
+        capture("settings-home")
+        val previousTheme = AppThemeState.mode
+        try {
+            ui.runOnIdle { AppThemeState.mode = SchedulePreferences.THEME_DARK }
+            capture("settings-dark")
+        } finally {
+            ui.runOnIdle { AppThemeState.mode = previousTheme }
+        }
+        listOf(
+            "学期与周次" to "开学日期",
+            "课表外观" to "主题与壁纸",
+            "假期与调休" to "调休补课",
+            "课程提醒" to "提醒内容",
+            "日历同步" to "同步到手机日历",
+            "关于" to "作者：",
+        ).forEach { (page, option) ->
+            ui.onNodeWithText(page).performScrollTo().performClick()
+            ui.onNodeWithText(option).assertExists()
+            if (page == "课程提醒") capture("reminders")
+            ui.onNodeWithContentDescription("返回").performClick()
+        }
+        ui.onNodeWithText("课程管理").performScrollTo().performClick()
+        ui.onNodeWithText("教务系统导入").performClick()
+        ui.onNodeWithText("v.gltu.edu.cn").assertIsDisplayed()
+        listOf("后退", "前进", "分享站点入口", "用浏览器打开站点入口", "刷新网页").forEach {
+            ui.onNodeWithContentDescription(it).assertIsDisplayed()
+        }
+        ui.onNodeWithText("保存地址并解析").assertDoesNotExist()
+        ui.onNodeWithText("预览课表").assertDoesNotExist()
+        capture("browser")
+        try {
+            ui.runOnIdle { AppThemeState.mode = SchedulePreferences.THEME_DARK }
+            capture("browser-dark")
+        } finally {
+            ui.runOnIdle { AppThemeState.mode = previousTheme }
+        }
+        ui.onNodeWithContentDescription("更多操作").performClick()
+        ui.onNodeWithText("预览课表").assertExists()
+        ui.onNodeWithText("保存地址并解析").assertExists()
+        ui.onNodeWithText("换入口").performClick()
+        ui.onNodeWithText("选择教务系统入口").assertExists()
+        ui.onNodeWithContentDescription("关闭浏览器").performClick()
+        ui.onNodeWithText("教务系统导入").assertIsDisplayed()
+    }
+
+    @Test
     fun schedulePreview() {
         val dao = AppDatabase.getInstance(ui.activity).courseDao()
         runBlocking(Dispatchers.IO) {
@@ -146,8 +215,9 @@ class CampusJourney {
         capture("campus")
         ui.onNodeWithContentDescription("返回").performClick()
         ui.onNodeWithContentDescription("设置").performClick()
-        ui.onNodeWithText("教务系统导入").assertIsDisplayed()
         capture("settings")
+        ui.onNodeWithText("课程管理").performClick()
+        ui.onNodeWithText("教务系统导入").assertIsDisplayed()
         ui.onNodeWithText("课表分享码").performClick()
         capture("share")
         ui.onNodeWithText("粘贴分享码").performTextInput("sample")

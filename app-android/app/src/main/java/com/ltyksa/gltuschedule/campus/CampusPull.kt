@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
-import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,25 +50,5 @@ fun CampusPull(open: () -> Unit, content: @Composable () -> Unit) {
         },
     ) {
         Box(Modifier.fillMaxSize().offset { IntOffset(0, (64.dp * pull.distanceFraction).roundToPx()) }) { content() }
-    }
-}
-
-@Composable
-fun ExamStrip(exams: List<Exam>, dates: List<LocalDate>, open: () -> Unit) {
-    val visible = exams.filter { LocalDate.parse(it.start.take(10)) in dates }
-    if (visible.isEmpty()) return
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        visible.forEach { e ->
-            AssistChip(
-                onClick = open,
-                label = { Text("考试 · " + e.label()) },
-                leadingIcon = {
-                    Icon(Icons.AutoMirrored.Filled.EventNote, null, Modifier.size(17.dp))
-                },
-            )
-        }
     }
 }
