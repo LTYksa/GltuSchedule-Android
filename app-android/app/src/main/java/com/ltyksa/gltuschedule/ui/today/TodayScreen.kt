@@ -1,5 +1,13 @@
 package com.ltyksa.gltuschedule.ui.today
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import com.ltyksa.gltuschedule.ui.navigation.LocalTabPadding
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.produceState
 import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -121,9 +129,17 @@ fun TodayScreen(
         )
     }
 
+    val now by produceState(java.time.LocalDateTime.now(), today) {
+        while (true) {
+            value = java.time.LocalDateTime.now()
+            delay((60 - value.second) * 1000L)
+        }
+    }
+    val next = agenda.firstOrNull { it.startAt > now }
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp),
     ) {
         Text(
@@ -145,14 +161,24 @@ fun TodayScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = LocalTabPadding.current.calculateBottomPadding() + 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(
                     items = agenda,
                     key = ::agendaKey,
+                    contentType = { it is TodayAgendaEntry.ExamEntry },
                 ) { entry ->
-                    TodayAgendaCard(entry, onExams)
+                    val end = when (entry) {
+                        is TodayAgendaEntry.CourseEntry -> entry.endAt
+                        is TodayAgendaEntry.ExamEntry -> entry.endAt
+                    }
+                    val status = when {
+                        end != null && now >= entry.startAt && now < end -> "进行中"
+                        entry == next -> "下一项"
+                        else -> null
+                    }
+                    TodayAgendaCard(entry, onExams, status, Modifier.animateItem())
                 }
             }
         }
@@ -163,14 +189,20 @@ fun TodayScreen(
 private fun TodayAgendaCard(
     entry: TodayAgendaEntry,
     onExams: () -> Unit,
+    status: String?,
+    modifier: Modifier,
 ) {
     val isExam = entry is TodayAgendaEntry.ExamEntry
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(if (isExam) Modifier.clickable(onClick = onExams) else Modifier),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
+        color = animateColorAsState(when (status) {
+            "进行中" -> MaterialTheme.colorScheme.primaryContainer
+            "下一项" -> MaterialTheme.colorScheme.secondaryContainer
+            else -> MaterialTheme.colorScheme.surface
+        }, label = "日程状态").value,
         tonalElevation = 1.dp,
     ) {
         Row(
@@ -178,6 +210,7 @@ private fun TodayAgendaCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.width(76.dp)) {
+                status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                 Text(
                     text = entry.startAt.format(clockFormatter),
                     style = MaterialTheme.typography.titleSmall,

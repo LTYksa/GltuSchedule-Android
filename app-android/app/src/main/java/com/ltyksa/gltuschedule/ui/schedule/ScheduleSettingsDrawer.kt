@@ -23,21 +23,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,11 +50,15 @@ import com.ltyksa.gltuschedule.data.GltuTimeTable
 import com.ltyksa.gltuschedule.data.MakeupRule
 import com.ltyksa.gltuschedule.data.SchedulePreferences
 import com.ltyksa.gltuschedule.data.weekdayLabel
+import com.ltyksa.gltuschedule.ui.common.GlassDialog
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.time.temporal.TemporalAdjusters
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSwitch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,7 +102,7 @@ fun ScheduleSettingsDrawer(
             // 标题区
             Column(modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                    MochiIconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "关闭侧边栏",
@@ -152,7 +152,7 @@ fun ScheduleSettingsDrawer(
     when (dialog) {
         "semester" -> {
             var input by remember { mutableStateOf(semesterLabel) }
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = { dialog = null },
                 title = { Text("设置学期") },
                 text = {
@@ -172,12 +172,12 @@ fun ScheduleSettingsDrawer(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                         onSetSemesterName(input)
                         dialog = null
                     }) { Text("保存") }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
+                dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { dialog = null }) { Text("取消") } },
             )
         }
 
@@ -188,7 +188,7 @@ fun ScheduleSettingsDrawer(
             DatePickerDialog(
                 onDismissRequest = { dialog = null },
                 confirmButton = {
-                    TextButton(onClick = {
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                         state.selectedDateMillis?.let { ms ->
                             val picked = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()
                             onSetStartDate(picked)
@@ -196,7 +196,7 @@ fun ScheduleSettingsDrawer(
                         dialog = null
                     }) { Text("确定") }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("取消") } },
+                dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { dialog = null }) { Text("取消") } },
             ) {
                 DatePicker(state = state)
             }
@@ -241,7 +241,7 @@ fun ScheduleSettingsDrawer(
             onClearBackground = onClearBackground,
             onDismiss = { dialog = null },
         )
-        "widget" -> AlertDialog(
+        "widget" -> GlassDialog(
             onDismissRequest = { dialog = null },
             title = { Text("添加桌面小部件") },
             text = {
@@ -254,7 +254,7 @@ fun ScheduleSettingsDrawer(
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text("知道了") } },
+            confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { dialog = null }) { Text("知道了") } },
         )
     }
 }
@@ -273,7 +273,7 @@ private fun CurrentWeekDialog(
     onDismiss: () -> Unit,
 ) {
     var input by remember { mutableStateOf(current.toString()) }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("设置当前周次") },
         text = {
@@ -299,11 +299,11 @@ private fun CurrentWeekDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                 onPick(input.toIntOrNull()?.coerceIn(1, 30) ?: current)
             }) { Text("确定") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("取消") } },
     )
 }
 
@@ -321,7 +321,7 @@ private fun MakeupDialog(
     onReset: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("调休补课") },
         text = {
@@ -388,13 +388,13 @@ private fun MakeupDialog(
                             )
                         }
                         if (rule.manual) {
-                            TextButton(onClick = { onReset(rule.date) }) { Text("恢复自动") }
+                            ScheduleButton(style = MochiButtonStyle.Text, onClick = { onReset(rule.date) }) { Text("恢复自动") }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("完成") } },
     )
 }
 
@@ -431,7 +431,7 @@ private fun ThemeDialog(
         return
     }
 
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("个性换肤") },
         text = {
@@ -465,13 +465,13 @@ private fun ThemeDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                         pickImage.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
                     }) { Text(if (hasBackground) "更换壁纸" else "选择壁纸") }
                     if (hasBackground) {
-                        TextButton(onClick = {
+                        ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                             onClearBackground()
                             message = "已移除壁纸"
                         }) { Text("移除壁纸") }
@@ -491,7 +491,7 @@ private fun ThemeDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("完成") } },
     )
 }
 
@@ -550,7 +550,7 @@ private fun SwitchItem(title: String, checked: Boolean, onCheckedChange: (Boolea
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MochiSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -562,7 +562,7 @@ private fun ChoiceDialog(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -581,6 +581,6 @@ private fun ChoiceDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("取消") } },
     )
 }

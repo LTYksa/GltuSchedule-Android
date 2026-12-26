@@ -1,5 +1,6 @@
 package com.ltyksa.gltuschedule.notification
 
+import com.ltyksa.gltuschedule.R
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
@@ -42,7 +43,8 @@ object ReminderTestNotification {
             val courseName = ReminderLabelFormatter.course(COURSE_NAME, settings)
             val location = ReminderLabelFormatter.location(LOCATION, settings)
             val notification = Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_agenda)
+                .setSmallIcon(R.drawable.ic_course_notification)
+                .setColor(0xFF5364B8.toInt())
                 .setContentTitle("测试通知 · $courseName")
                 .setContentText("$SECTION · $startTime 开始 · $location")
                 .setWhen(startMillis)
@@ -95,7 +97,8 @@ object ReminderTestNotification {
             settings,
         )
         val notification = Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_agenda)
+            .setSmallIcon(R.drawable.ic_course_notification)
+            .setColor(0xFF5364B8.toInt())
             .setContentTitle("正在上课：$courseName")
             .setContentText("$SECTION · $rightText · $location")
             .setWhen(endMillis)

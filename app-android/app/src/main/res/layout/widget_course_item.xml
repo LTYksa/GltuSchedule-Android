@@ -4,8 +4,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp">
+    android:background="@drawable/widget_card"
+    android:paddingStart="10dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
 
     <!-- 课程配色条（RemoteViews 里用 TextView 着背景色实现） -->
     <TextView
@@ -30,7 +32,7 @@
             android:layout_height="wrap_content"
             android:singleLine="true"
             android:ellipsize="end"
-            android:textColor="@android:color/white"
+            android:textColor="@color/widget_title"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -40,8 +42,8 @@
             android:layout_height="wrap_content"
             android:singleLine="true"
             android:ellipsize="end"
-            android:textColor="#CCFFFFFF"
-            android:textSize="11sp" />
+            android:textColor="@color/widget_detail"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/widget_item_teacher"
@@ -49,8 +51,8 @@
             android:layout_height="wrap_content"
             android:singleLine="true"
             android:ellipsize="end"
-            android:textColor="#99FFFFFF"
-            android:textSize="11sp" />
+            android:textColor="@color/widget_detail"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <TextView
@@ -60,6 +62,6 @@
         android:paddingEnd="10dp"
         android:paddingTop="2dp"
         android:singleLine="true"
-        android:textColor="#CCFFFFFF"
-        android:textSize="11sp" />
+        android:textColor="@color/widget_detail"
+        android:textSize="12sp" />
 </LinearLayout>

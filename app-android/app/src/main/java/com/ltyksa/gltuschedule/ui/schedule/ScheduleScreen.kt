@@ -2,13 +2,20 @@
 // 自适应手机宽度；支持自定义壁纸；非本周课程灰显；节假日屏蔽。
 package com.ltyksa.gltuschedule.ui.schedule
 
-import com.ltyksa.gltuschedule.campus.*
-import androidx.compose.material.icons.filled.School
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import com.ltyksa.gltuschedule.ui.navigation.LocalTabPadding
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,8 +33,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -35,99 +44,88 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ltyksa.gltuschedule.GltuScheduleApp
+import com.ltyksa.gltuschedule.campus.*
 import com.ltyksa.gltuschedule.data.BackgroundImageStore
 import com.ltyksa.gltuschedule.data.Classroom
 import com.ltyksa.gltuschedule.data.CourseColor
 import com.ltyksa.gltuschedule.data.GltuTimeTable
 import com.ltyksa.gltuschedule.data.HolidayManager
-import com.ltyksa.gltuschedule.data.MakeupRule
 import com.ltyksa.gltuschedule.data.TimeSlot
 import com.ltyksa.gltuschedule.data.weekdayLabel
 import com.ltyksa.gltuschedule.model.Course
+import com.ltyksa.gltuschedule.ui.common.GlassDialog
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 import kotlin.math.ceil
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSegmentedControl
 
 private val TIME_COL_W = 40.dp
-private val ROW_H = 54.dp
+private val ROW_H = 56.dp
 
 /** 日期行高度：留足空间让节假日标记「假」完整显示。 */
-private val DATE_ROW_H = 70.dp
-private val DATE_BOX = 26.dp
+private val DATE_ROW_H = 72.dp
+private val DATE_BOX = 30.dp
 
 /** 非本周课程统一用灰色。 */
 private val DIM_GRAY = Color(0xFF9E9E9E)
 
 /** 调休（补课）标记色。 */
 private val MAKEUP_COLOR = Color(0xFFB26A00)
-
-private fun Modifier.weekSwipe(
-    week: Int,
-    onPreviousWeek: () -> Unit,
-    onNextWeek: () -> Unit,
-): Modifier = pointerInput(week, onPreviousWeek, onNextWeek) {
-    val threshold = 72.dp.toPx()
-    var horizontalDistance = 0f
-    detectHorizontalDragGestures(
-        onDragStart = { horizontalDistance = 0f },
-        onHorizontalDrag = { change, amount ->
-            horizontalDistance += amount
-            change.consume()
-        },
-        onDragEnd = {
-            when {
-                horizontalDistance <= -threshold -> onNextWeek()
-                horizontalDistance >= threshold -> onPreviousWeek()
-            }
-        },
-        onDragCancel = { horizontalDistance = 0f },
-    )
-}
 
 @Composable
 fun ScheduleScreen(
@@ -148,15 +146,9 @@ fun ScheduleScreen(
     val currentWeek by viewModel.currentWeek.collectAsStateWithLifecycle()
     val semester by viewModel.semesterName.collectAsStateWithLifecycle()
     val mode by viewModel.viewMode.collectAsStateWithLifecycle()
-    val courses by viewModel.coursesOfWeek.collectAsStateWithLifecycle()
-    val dayCourses by viewModel.coursesOfDay.collectAsStateWithLifecycle()
     val timeSlots by viewModel.visibleTimeSlots.collectAsStateWithLifecycle()
-    val weekDates by viewModel.weekDates.collectAsStateWithLifecycle()
-    val todayIndex by viewModel.todayIndex.collectAsStateWithLifecycle()
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
-    val dayLabel by viewModel.selectedDayLabel.collectAsStateWithLifecycle()
     val dayOrder by viewModel.dayOrder.collectAsStateWithLifecycle()
-    val selectedSourceWeek by viewModel.selectedSourceWeek.collectAsStateWithLifecycle()
     val maxPeriods by viewModel.maxPeriods.collectAsStateWithLifecycle()
     val weekStart by viewModel.weekStart.collectAsStateWithLifecycle()
     val showAllWeeks by viewModel.showAllWeeks.collectAsStateWithLifecycle()
@@ -171,46 +163,32 @@ fun ScheduleScreen(
     val hasBackground by viewModel.hasBackground.collectAsStateWithLifecycle()
     val bgVersion by viewModel.backgroundVersion.collectAsStateWithLifecycle()
 
+    var origin by remember { mutableStateOf<Rect?>(null) }
     var detailCourse by remember { mutableStateOf<Course?>(null) }
     var showWeekPicker by remember { mutableStateOf(false) }
 
-    val configuration = LocalConfiguration.current
-    val drawerWidth: Dp = (configuration.screenWidthDp * 0.62f).dp
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val drawerWidth = with(LocalDensity.current) { (windowWidth * .82f).toDp().coerceAtMost(360.dp) }
 
-    val background = remember(bgVersion) {
-        BackgroundImageStore.loadScaled(context)?.asImageBitmap()
+    val background by produceState<ImageBitmap?>(null, context, bgVersion) {
+        value = withContext(Dispatchers.IO) { BackgroundImageStore.loadScaled(context)?.asImageBitmap() }
     }
 
     // 假期数据版本号：后台同步完成 / 手动同步 / 改开关后会 +1，用来触发下面的重算
     val holidayVersion by HolidayManager.version.collectAsStateWithLifecycle()
 
-    // ① 假期名 —— 纯粹的日历事实，**不随屏蔽开关变化**（关掉屏蔽后日期上依然显示"校运会"）
-    val holidayLabels = remember(weekDates, holidayVersion) {
-        weekDates.map { d -> HolidayManager.holidayNameOf(context, d) }
+    val today by viewModel.today.collectAsStateWithLifecycle()
+    val exams by remember(campus, campus.owner) { campus.exams() }.collectAsStateWithLifecycle(emptyList())
+    val pager = rememberPagerState(initialPage = week - 1) { WEEK_COUNT }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { viewModel.selectWeek(it + 1) }
     }
-    // ② 是否屏蔽 —— 受三个开关控制，只决定"课程显示/隐藏"，不影响上面的假期名
-    val blockedDays = remember(weekDates, blockSettings, holidayVersion) {
-        weekDates.map { d -> HolidayManager.isBlocked(context, d) }
+    LaunchedEffect(week) {
+        if (pager.settledPage != week - 1) pager.animateScrollToPage(week - 1)
     }
-    // ③ 调休标记 —— 调休上班日要显示「调·补周三」这样的提示
-    val makeupOfDay = remember(weekDates, makeupRules) {
-        weekDates.map { d -> makeupRules[d] }
+    fun goToWeek(target: Int) {
+        scope.launch { pager.animateScrollToPage(target.coerceIn(1, WEEK_COUNT) - 1) }
     }
-    // 日期下标：调休标记 > 假期名 > 纯周末被屏蔽时的「周末」
-    val dateLabels = remember(holidayLabels, blockedDays, weekDates, makeupOfDay) {
-        weekDates.indices.map { i ->
-            makeupOfDay[i]?.let { "调·${weekdayLabel(it.sourceWeekday)}" }
-                ?: holidayLabels[i]
-                ?: if (blockedDays[i] && HolidayManager.isWeekend(weekDates[i])) "周末" else null
-        }
-    }
-    val makeupFlags = remember(makeupOfDay) { makeupOfDay.map { it != null } }
-
-    val selectedIndex = remember(selectedDay, weekDates) {
-        weekDates.indexOfFirst { DayOfWeek.from(it) == selectedDay }
-    }
-    val selectedDayLabel = if (selectedIndex >= 0) dateLabels.getOrNull(selectedIndex) else null
-    val selectedDayBlocked = selectedIndex >= 0 && blockedDays.getOrNull(selectedIndex) == true
 
     LaunchedEffect(Unit) { viewModel.refreshSemesterInfo() }
 
@@ -225,6 +203,7 @@ fun ScheduleScreen(
     }
 
     ModalNavigationDrawer(
+        gesturesEnabled = drawerState.isOpen,
         drawerState = drawerState,
         drawerContent = {
             ScheduleSettingsDrawer(
@@ -254,10 +233,10 @@ fun ScheduleScreen(
         },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (background != null) {
+            background?.let { wallpaper ->
                 // 壁纸铺满整屏：Crop 保证不留边；裁切输出已是屏幕比例，不会被二次裁掉内容
                 Image(
-                    bitmap = background,
+                    bitmap = wallpaper,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -277,72 +256,116 @@ fun ScheduleScreen(
             }
 
             CampusPull(onCampus) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     ScheduleTopBar(
                         onCampus = onCampus,
-                        week = week,
-                        semester = semester,
+                        week = pager.currentPage + 1,
+                        semester = semester.ifBlank {
+                            val start = pageDates(firstMonday, weekStart, pager.currentPage).first()
+                            "${start.monthValue}月${start.dayOfMonth}日 — ${start.plusDays(6).monthValue}月${start.plusDays(6).dayOfMonth}日"
+                        },
                         mode = mode,
                         onOpenSettings = { scope.launch { drawerState.open() } },
-                        onPrevWeek = viewModel::previousWeek,
-                        onNextWeek = viewModel::nextWeek,
+                        onPrevWeek = { goToWeek(pager.currentPage) },
+                        onNextWeek = { goToWeek(pager.currentPage + 2) },
                         onPickWeek = { showWeekPicker = true },
                         onModeChange = viewModel::setViewMode,
                         onAdd = onAddCourse,
                     )
 
-                    androidx.compose.runtime.key(campus.owner) {
-                        val exams by remember { campus.exams() }.collectAsStateWithLifecycle(emptyList())
-                        ExamStrip(exams, if (mode == ScheduleViewMode.WEEK) weekDates else listOfNotNull(weekDates.getOrNull(selectedIndex)),onExams)
-                    }
-                    if (mode == ScheduleViewMode.WEEK) {
-                        WeekDateRow(
-                            dates = weekDates,
-                            dayOrder = dayOrder,
-                            todayIndex = todayIndex,
-                            selectedDay = selectedDay,
-                            labels = dateLabels,
-                            blocked = blockedDays,
-                            makeup = makeupFlags,
-                            // 只切换选中日期，不跳日视图（只有点「日」按钮才切换）
-                            onPickDay = { day -> viewModel.selectDay(day) },
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        WeekGridView(
-                            courses = allCourses,
-                            timeSlots = timeSlots,
-                            dayOrder = dayOrder,
-                            weekDates = weekDates,
-                            firstMonday = firstMonday,
-                            showAllWeeks = showAllWeeks,
-                            effectiveDates = effectiveDates,
-                            blockedDaysByIndex = blockedDays,
-                            onWallpaper = background != null,
-                            onCourseClick = { detailCourse = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .weekSwipe(week, viewModel::previousWeek, viewModel::nextWeek),
-                        )
-                    } else {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        DayListView(
-                            dayLabel = dayLabel,
-                            courses = dayCourses,
-                            currentWeek = selectedSourceWeek,
-                            holidayName = selectedDayLabel,
-                            blocked = selectedDayBlocked,
-                            makeup = selectedIndex >= 0 && makeupFlags.getOrNull(selectedIndex) == true,
-                            makeupText = if (selectedIndex >= 0) makeupOfDay.getOrNull(selectedIndex)?.summary
-                            else null,
-                            onWallpaper = background != null,
-                            onCourseClick = { detailCourse = it },
-                            onAdd = onAddCourse,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .weekSwipe(week, viewModel::previousWeek, viewModel::nextWeek),
-                        )
+                    HorizontalPager(
+                        state = pager,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        key = { it },
+                    ) { page ->
+                        val weekDates = remember(firstMonday, weekStart, page) { pageDates(firstMonday, weekStart, page) }
+                        val todayIndex = weekDates.indexOf(today)
+                        // ① 假期名 —— 纯粹的日历事实，**不随屏蔽开关变化**（关掉屏蔽后日期上依然显示"校运会"）
+                        val holidayLabels = remember(weekDates, holidayVersion) {
+                            weekDates.map { d -> HolidayManager.holidayNameOf(context, d) }
+                        }
+                        // ② 是否屏蔽 —— 受三个开关控制，只决定"课程显示/隐藏"，不影响上面的假期名
+                        val blockedDays = remember(weekDates, blockSettings, holidayVersion) {
+                            weekDates.map { d -> HolidayManager.isBlocked(context, d) }
+                        }
+                        // ③ 调休标记 —— 调休上班日要显示「调·补周三」这样的提示
+                        val makeupOfDay = remember(weekDates, makeupRules) {
+                            weekDates.map { d -> makeupRules[d] }
+                        }
+                        // 日期下标：调休标记 > 假期名 > 纯周末被屏蔽时的「周末」
+                        val dateLabels = remember(holidayLabels, blockedDays, weekDates, makeupOfDay) {
+                            weekDates.indices.map { i ->
+                                makeupOfDay[i]?.let { "调·${weekdayLabel(it.sourceWeekday)}" }
+                                    ?: holidayLabels[i]
+                                    ?: if (blockedDays[i] && HolidayManager.isWeekend(weekDates[i])) "周末" else null
+                            }
+                        }
+                        val makeupFlags = remember(makeupOfDay) { makeupOfDay.map { it != null } }
+
+                        val selectedIndex = remember(selectedDay, weekDates) {
+                            weekDates.indexOfFirst { DayOfWeek.from(it) == selectedDay }
+                        }
+                        val selectedDayLabel = if (selectedIndex >= 0) dateLabels.getOrNull(selectedIndex) else null
+                        val selectedDayBlocked = selectedIndex >= 0 && blockedDays.getOrNull(selectedIndex) == true
+
+                        Column(Modifier.fillMaxSize()) {
+                            ExamStrip(exams, if (mode == ScheduleViewMode.WEEK) weekDates else listOf(weekDates[selectedIndex]), onExams)
+                            if (mode == ScheduleViewMode.WEEK) {
+                                WeekDateRow(
+                                    dates = weekDates,
+                                    dayOrder = dayOrder,
+                                    todayIndex = todayIndex,
+                                    selectedDay = selectedDay,
+                                    labels = dateLabels,
+                                    blocked = blockedDays,
+                                    makeup = makeupFlags,
+                                    // 只切换选中日期，不跳日视图（只有点「日」按钮才切换）
+                                    onPickDay = { day -> viewModel.selectDay(day) },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f))
+                                WeekGridView(
+                                    courses = allCourses,
+                                    timeSlots = timeSlots,
+                                    dayOrder = dayOrder,
+                                    weekDates = weekDates,
+                                    firstMonday = firstMonday,
+                                    showAllWeeks = showAllWeeks,
+                                    effectiveDates = effectiveDates,
+                                    blockedDaysByIndex = blockedDays,
+                                    onWallpaper = background != null,
+                                    onCourseClick = { course, rect -> origin = rect; detailCourse = course },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                )
+                            } else {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f))
+                                val date = weekDates[selectedIndex]
+                                val source = effectiveDates[date] ?: date
+                                val selectedSourceWeek = teachingWeek(firstMonday, source)
+                                val dayCourses = remember(allCourses, source, selectedSourceWeek, showAllWeeks) {
+                                    allCourses.filter { it.dayOfWeek == source.dayOfWeek &&
+                                        (showAllWeeks || it.occursOnWeek(selectedSourceWeek)) }.sortedBy { it.startIndex }
+                                }
+                                val dayLabel = "${date.monthValue}月${date.dayOfMonth}日 ${weekdayLabel(selectedDay)}"
+                                DayListView(
+                                    dayLabel = dayLabel,
+                                    courses = dayCourses,
+                                    currentWeek = selectedSourceWeek,
+                                    holidayName = selectedDayLabel,
+                                    blocked = selectedDayBlocked,
+                                    makeup = selectedIndex >= 0 && makeupFlags.getOrNull(selectedIndex) == true,
+                                    makeupText = if (selectedIndex >= 0) makeupOfDay.getOrNull(selectedIndex)?.summary
+                                    else null,
+                                    onWallpaper = background != null,
+                                    onCourseClick = { course, rect -> origin = rect; detailCourse = course },
+                                    onAdd = onAddCourse,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -353,13 +376,14 @@ fun ScheduleScreen(
         WeekPickerDialog(
             current = week,
             firstMonday = firstMonday,
-            onPick = { viewModel.selectWeek(it); showWeekPicker = false },
+            onPick = { goToWeek(it); showWeekPicker = false },
             onDismiss = { showWeekPicker = false },
         )
     }
 
     detailCourse?.let { c ->
         CourseDetailDialog(
+            origin = origin,
             course = c,
             onDismiss = { detailCourse = null },
             onEdit = { detailCourse = null; onEditCourse(c.id) },
@@ -383,87 +407,35 @@ private fun ScheduleTopBar(
     onModeChange: (ScheduleViewMode) -> Unit,
     onAdd: () -> Unit,
 ) {
-    Column(modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // 左上角常驻按钮：课表设置侧边栏
-            IconButton(onClick = onOpenSettings, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    Icons.Filled.Menu,
-                    contentDescription = "课表设置",
-                    modifier = Modifier.size(22.dp),
-                )
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MochiIconButton(onClick = onOpenSettings) {
+                Icon(Icons.Filled.Menu, "课表设置")
             }
-            IconButton(onClick = onPrevWeek, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "上一周", modifier = Modifier.size(20.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onPickWeek)
-                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("第 $week 周", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = "选择周次", modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onNextWeek, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Filled.ChevronRight, contentDescription = "下一周", modifier = Modifier.size(20.dp))
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            IconButton(onClick=onCampus,modifier=Modifier.size(36.dp)) {
-                Icon(Icons.Filled.School,"校园生活",Modifier.size(21.dp))
-            }
-            ViewModeToggle(mode = mode, onChange = onModeChange)
-            Spacer(Modifier.width(6.dp))
-            IconButton(onClick = onAdd, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Filled.Add, contentDescription = "添加课程")
-            }
-        }
-        Text(
-            text = semester.ifBlank { "未设置学期（课表设置里可手动填写）" },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 58.dp),
-        )
-    }
-}
-
-/** 紧凑的「周 / 日」切换（比两个 FilterChip 省一半宽度）。 */
-@Composable
-private fun ViewModeToggle(
-    mode: ScheduleViewMode,
-    onChange: (ScheduleViewMode) -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Row(modifier = Modifier.padding(2.dp)) {
-            listOf(
-                ScheduleViewMode.WEEK to "周",
-                ScheduleViewMode.DAY to "日",
-            ).forEach { (m, label) ->
-                val selected = mode == m
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                        )
-                        .clickable { onChange(m) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            Column(Modifier.weight(1f).clip(MochiRoundedRectangle(14.dp)).clickable(onClick = onPickWeek).padding(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("第 $week 周", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Filled.ArrowDropDown, "选择周次")
                 }
+                Text(semester, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            MochiIconButton(onClick = onCampus) { Icon(Icons.Filled.School, "校园生活") }
+            MochiIconButton(onClick = onAdd, style = MochiButtonStyle.Filled) { Icon(Icons.Filled.Add, "添加课程", tint = MaterialTheme.colorScheme.onPrimary) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            MochiIconButton(onClick = onPrevWeek, enabled = week > 1, style = MochiButtonStyle.Text) {
+                Icon(Icons.Filled.ChevronLeft, "上一周")
+            }
+            MochiSegmentedControl(
+                selectedIndex = if (mode == ScheduleViewMode.WEEK) 0 else 1,
+                onSelect = { onModeChange(if (it == 0) ScheduleViewMode.WEEK else ScheduleViewMode.DAY) },
+                items = remember { persistentListOf("周课表", "日课表") },
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            MochiIconButton(onClick = onNextWeek, enabled = week < WEEK_COUNT, style = MochiButtonStyle.Text) {
+                Icon(Icons.Filled.ChevronRight, "下一周")
             }
         }
     }
@@ -530,15 +502,15 @@ private fun WeekDateRow(
                         Box(
                             modifier = Modifier
                                 .size(DATE_BOX)
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(ui.feice.mochi.shape.MochiCapsule)
                                 .background(
-                                    when {
+                                    animateColorAsState(when {
                                         isBlocked -> MaterialTheme.colorScheme.errorContainer
                                         isToday -> MaterialTheme.colorScheme.primary
                                         isMakeup -> MAKEUP_COLOR.copy(alpha = 0.16f)
                                         isSelected -> MaterialTheme.colorScheme.primaryContainer
                                         else -> Color.Transparent
-                                    }
+                                    }, label = "日期选中").value
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -596,7 +568,7 @@ private fun WeekGridView(
     effectiveDates: Map<LocalDate, LocalDate>,
     blockedDaysByIndex: List<Boolean>,
     onWallpaper: Boolean,
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (timeSlots.isEmpty()) {
@@ -606,13 +578,7 @@ private fun WeekGridView(
         return
     }
     val vScroll = rememberScrollState()
-    val firstMondayNorm = firstMonday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val weekOf: (LocalDate) -> Int = { d ->
-        (ChronoUnit.WEEKS.between(
-            firstMondayNorm,
-            d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
-        ) + 1).toInt()
-    }
+
 
     BoxWithConstraints(modifier = modifier) {
         val dayColW = (maxWidth - TIME_COL_W) / 7
@@ -620,7 +586,7 @@ private fun WeekGridView(
         // 画到第一行（08:20），视觉上完全错位。
         val rowIndexOf: (Int) -> Int = { idx -> timeSlots.indexOfFirst { it.index == idx } }
 
-        Column(modifier = Modifier.verticalScroll(vScroll)) {
+        Column(modifier = Modifier.verticalScroll(vScroll).padding(bottom = LocalTabPadding.current.calculateBottomPadding() + 8.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -632,7 +598,7 @@ private fun WeekGridView(
                             .offset(x = TIME_COL_W, y = ROW_H * row)
                             .width(dayColW * 7)
                             .height(0.5.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)),
                     )
                 }
                 Box(
@@ -640,7 +606,7 @@ private fun WeekGridView(
                         .offset(x = TIME_COL_W, y = 0.dp)
                         .width(0.5.dp)
                         .height(ROW_H * timeSlots.size)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)),
                 )
 
                 // 左侧时间列：节次号 + 「上课 / 下课」两行紧贴
@@ -676,7 +642,7 @@ private fun WeekGridView(
 
                     val eff = effectiveDates[date] ?: date
                     val isMakeup = eff != date
-                    val effWeek = weekOf(eff)
+                    val effWeek = teachingWeek(firstMonday, eff)
 
                     val raw = courses.filter {
                         it.dayOfWeek == eff.dayOfWeek && rowIndexOf(it.startIndex) >= 0
@@ -712,7 +678,7 @@ private fun WeekGridView(
                                     dimmed = lane >= currentCount,
                                     makeup = isMakeup,
                                     onWallpaper = onWallpaper,
-                                    onClick = { onCourseClick(course) },
+                                    onClick = { onCourseClick(course, it) },
                                 )
                             }
                         }
@@ -722,9 +688,20 @@ private fun WeekGridView(
     }
 }
 
+@Composable
+private fun Modifier.coursePress(onClick: (Rect) -> Unit): Modifier {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) .95f else 1f, label = "课程按压")
+    var rect by remember { mutableStateOf(Rect.Zero) }
+    return onGloballyPositioned { rect = Rect(it.positionOnScreen(), it.size.toSize()) }
+        .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        .clickable(interactionSource = interactions, indication = null) { onClick(rect) }
+}
+
 /**
  * 课程格子：优先保证文字"看得清"。
- * 字号按列宽取 8.5–10sp（不再缩到 6sp 的瞎眼尺寸）；
+ * 字号按列宽取 8.5–12sp（不再缩到 6sp 的瞎眼尺寸）；
  * 空间不足时按优先级取舍内容：课程名 > 地点 > 教师。
  */
 @Composable
@@ -738,21 +715,22 @@ private fun CourseGridCell(
     /** 是否是调休日补上来的课（要打「调」字标记）。 */
     makeup: Boolean,
     onWallpaper: Boolean,
-    onClick: () -> Unit,
+    onClick: (Rect) -> Unit,
 ) {
     val base = if (dimmed) DIM_GRAY else CourseColor.of(course.name)
     // 文字用加深色，浅底上对比更清晰
-    val textColor = darken(base, if (dimmed) 0.75f else 0.62f)
+    val surface = MaterialTheme.colorScheme.surface
+    val textColor = lerp(base, MaterialTheme.colorScheme.onSurface, if (dimmed) .55f else .75f)
     // 有壁纸时格子底色更实，避免被照片干扰
     val fillAlpha = when {
         dimmed -> 0.10f
-        onWallpaper -> 0.34f
-        else -> 0.13f
+        onWallpaper -> 0.22f
+        else -> 0.18f
     }
     val barAlpha = if (dimmed) 0.55f else 0.9f
 
-    val innerW = (width.value - 9f).coerceAtLeast(10f)
-    val innerH = (height.value - 5f).coerceAtLeast(8f)
+    val innerW = (width.value - 11f).coerceAtLeast(10f)
+    val innerH = (height.value - 10f).coerceAtLeast(8f)
     // sp → dp 的换算系数：系统字体放大时，同样的 sp 会占更多 dp，
     // 不换算会把行数/字数估多，导致文字被裁或过早出现省略号。
     val fontScale = LocalDensity.current.fontScale
@@ -761,14 +739,14 @@ private fun CourseGridCell(
     val fontSize = when {
         width.value < 30f -> 8.5f
         width.value < 42f -> 9f
-        width.value < 60f -> 9.5f
-        else -> 10f
+        width.value < 60f -> 10f
+        else -> 12f
     }
     val lineH = fontSize * 1.24f
     val lineHDp = lineH * fontScale
     val maxLines = (innerH / lineHDp).toInt().coerceAtLeast(1)
     val charWidthDp = fontSize * fontScale
-    val charsPerLine = (innerW / charWidthDp).coerceAtLeast(1f)
+    val charsPerLine = (innerW / charWidthDp).toInt().coerceAtLeast(1).toFloat()
     fun linesOf(s: String): Int = ceil(s.length / charsPerLine).toInt().coerceAtLeast(1)
 
     // 优先级：课程名 > 地点 > 教师；放不下就从最后往前丢
@@ -785,11 +763,11 @@ private fun CourseGridCell(
         modifier = Modifier
             .offset(x = x, y = y)
             .size(width, height)
-            .padding(1.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(base.copy(alpha = fillAlpha))
-            .border(0.8.dp, base.copy(alpha = if (dimmed) 0.28f else 0.42f), RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick),
+            .padding(1.5.dp)
+            .clip(MochiRoundedRectangle(11.dp))
+            .background(lerp(surface, base, fillAlpha))
+            .border(0.8.dp, base.copy(alpha = if (dimmed) 0.28f else 0.42f), MochiRoundedRectangle(11.dp))
+            .coursePress(onClick),
     ) {
         Box(
             modifier = Modifier
@@ -800,13 +778,14 @@ private fun CourseGridCell(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 5.dp, top = 2.dp, end = 2.dp, bottom = 2.dp),
+                .padding(start = 5.dp, top = 5.dp, end = 2.dp, bottom = 2.dp),
             verticalArrangement = Arrangement.Top,
         ) {
             visible.forEachIndexed { i, text ->
                 Text(
                     text = text,
                     color = if (i == 0) textColor else textColor.copy(alpha = 0.9f),
+                    letterSpacing = 0.sp,
                     fontSize = (if (i == 0) fontSize else fontSize - 0.5f).sp,
                     lineHeight = lineH.sp,
                     fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
@@ -821,7 +800,7 @@ private fun CourseGridCell(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 1.dp, bottom = 1.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(MochiRoundedRectangle(3.dp))
                     .background(MAKEUP_COLOR)
                     .padding(horizontal = 2.dp, vertical = 0.5.dp),
             ) {
@@ -837,14 +816,6 @@ private fun CourseGridCell(
     }
 }
 
-/** 把颜色按比例加深（用于文字，提升浅底上的可读性）。 */
-private fun darken(color: Color, factor: Float): Color = Color(
-    red = (color.red * factor).coerceIn(0f, 1f),
-    green = (color.green * factor).coerceIn(0f, 1f),
-    blue = (color.blue * factor).coerceIn(0f, 1f),
-    alpha = 1f,
-)
-
 // ===================== 日视图 =====================
 
 @Composable
@@ -859,7 +830,7 @@ private fun DayListView(
     /** 调休摘要，如「补 10/8（周三）的课」。 */
     makeupText: String?,
     onWallpaper: Boolean,
-    onCourseClick: (Course) -> Unit,
+    onCourseClick: (Course, Rect) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -876,7 +847,7 @@ private fun DayListView(
                 Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(MochiRoundedRectangle(4.dp))
                         .background(MAKEUP_COLOR)
                         .padding(horizontal = 4.dp, vertical = 1.dp),
                 ) {
@@ -909,7 +880,7 @@ private fun DayListView(
         if (blocked) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize().verticalScroll(rememberScrollState())
+                    .fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalTabPadding.current.calculateBottomPadding())
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -929,28 +900,28 @@ private fun DayListView(
         if (courses.isEmpty()) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize().verticalScroll(rememberScrollState())
+                    .fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalTabPadding.current.calculateBottomPadding())
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("这一天没有课", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onAdd) { Text("添加课程") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = onAdd) { Text("添加课程") }
             }
             return
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 8.dp, end = 12.dp, bottom = 24.dp,
+                start = 8.dp, end = 12.dp, bottom = LocalTabPadding.current.calculateBottomPadding() + 16.dp,
             ),
         ) {
-            items(courses, key = { it.id * 1000 + it.startIndex }) { c ->
+            items(courses, key = { it.id * 1000 + it.startIndex }, contentType = { "course" }) { c ->
                 DayCourseRow(
                     course = c,
                     dimmed = !c.occursOnWeek(currentWeek),
                     onWallpaper = onWallpaper,
-                    onClick = { onCourseClick(c) },
+                    onClick = { onCourseClick(c, it) },
                 )
             }
         }
@@ -958,12 +929,12 @@ private fun DayListView(
 }
 
 @Composable
-private fun DayCourseRow(course: Course, dimmed: Boolean, onWallpaper: Boolean, onClick: () -> Unit) {
+private fun DayCourseRow(course: Course, dimmed: Boolean, onWallpaper: Boolean, onClick: (Rect) -> Unit) {
     val accent = if (dimmed) DIM_GRAY else CourseColor.of(course.name)
     val rowFill = when {
         dimmed -> 0.10f
-        onWallpaper -> 0.34f
-        else -> 0.13f
+        onWallpaper -> 0.22f
+        else -> 0.18f
     }
     Row(
         modifier = Modifier
@@ -998,10 +969,10 @@ private fun DayCourseRow(course: Course, dimmed: Boolean, onWallpaper: Boolean, 
 
         Surface(
             color = accent.copy(alpha = rowFill),
-            shape = RoundedCornerShape(10.dp),
+            shape = MochiRoundedRectangle(10.dp),
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClick = onClick),
+                .coursePress(onClick),
         ) {
             Row {
                 Box(
@@ -1069,12 +1040,12 @@ private fun WeekPickerDialog(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("选择周次") },
         text = {
             LazyColumn(modifier = Modifier.height(320.dp)) {
-                items((1..24).toList()) { w ->
+                items((1..WEEK_COUNT).toList(), key = { it }, contentType = { "week" }) { w ->
                     val range = firstMonday?.let { m ->
                         val s = m.plusWeeks((w - 1).toLong())
                         val e = s.plusDays(6)
@@ -1103,12 +1074,13 @@ private fun WeekPickerDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("关闭") } },
     )
 }
 
 @Composable
 private fun CourseDetailDialog(
+    origin: Rect?,
     course: Course,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
@@ -1116,25 +1088,28 @@ private fun CourseDetailDialog(
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除课程") },
             text = { Text("确定删除「${course.name}」吗？") },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("删除") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { confirmDelete = false; onDelete() }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { confirmDelete = false }) { Text("取消") }
             },
         )
         return
     }
 
-    AlertDialog(
+    var closing by remember { mutableStateOf(false) }
+    GlassDialog(
+        origin = origin,
+        closeRequested = closing,
         onDismissRequest = onDismiss,
         title = { Text(course.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 InfoRow("教师", course.teacher.ifBlank { "—" })
                 InfoRow("地点", Classroom.detailLabel(course.location).ifBlank { "—" })
                 InfoRow(
@@ -1147,11 +1122,11 @@ private fun CourseDetailDialog(
                 course.credit?.let { InfoRow("学分", it.toString()) }
             }
         },
-        confirmButton = { TextButton(onClick = onEdit) { Text("编辑") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onEdit) { Text("编辑") } },
         dismissButton = {
             Row {
-                TextButton(onClick = { confirmDelete = true }) { Text("删除") }
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { confirmDelete = true }) { Text("删除") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { closing = true }) { Text("关闭") }
             }
         },
     )

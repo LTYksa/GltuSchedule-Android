@@ -21,9 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import com.ltyksa.gltuschedule.campus.*
+import com.ltyksa.gltuschedule.ui.common.GlassDialog
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import java.io.File
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiProgressBar
 
 /** 教务系统入口（可切换）。 */
 private data class Entry(val url: String, val note: String)
@@ -354,7 +359,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-            Button(
+            ScheduleButton(
                 onClick = {
                     val url = customUrl.trim().ifBlank { selectedEntry }
                     browsing = true
@@ -380,7 +385,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+            ScheduleButton(style = MochiButtonStyle.Text,
                 onClick = {
                     browsing = false
                     webView.stopLoading()
@@ -399,9 +404,12 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { webView.reload() }) { Icon(Icons.Default.Refresh, "刷新网页") }
+            MochiIconButton(onClick = { webView.reload() }) { Icon(Icons.Default.Refresh, "刷新网页") }
         }
-        if (progress < 100 || model.busy || model.syncState.active) LinearProgressIndicator(Modifier.fillMaxWidth())
+        when {
+            model.busy || model.syncState.active -> MochiProgressBar(Modifier.fillMaxWidth())
+            progress < 100 -> MochiProgressBar(progress / 100f, Modifier.fillMaxWidth())
+        }
         if (model.syncState.active || model.syncState.finished) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
                 Text(model.syncState.message, style = MaterialTheme.typography.bodySmall)
@@ -419,7 +427,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("手动标记当前页", style = MaterialTheme.typography.labelMedium)
-                Button(
+                ScheduleButton(
                     enabled = !model.syncState.active && progress >= 100 && schoolUrl(webView.url.orEmpty()),
                     onClick = ::markAndReadCurrentPage,
                     modifier = Modifier.weight(1f),
@@ -434,15 +442,15 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                 color = MaterialTheme.colorScheme.error,
             )
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+            ScheduleButton(style = MochiButtonStyle.Text,
                 onClick = { if (webView.canGoBack()) webView.goBack() else browsing = false }
             ) {
                 Text("后退")
             }
             if (model.debug && service != null)
-                TextButton(enabled = !model.busy, onClick = { read(true) }) { Text("检查当前页") }
+                ScheduleButton(style = MochiButtonStyle.Text, enabled = !model.busy, onClick = { read(true) }) { Text("检查当前页") }
             if (model.debug) {
-                TextButton(
+                ScheduleButton(style = MochiButtonStyle.Text,
                     onClick = {
                         if (recorder.active) {
                             recorder.stop()
@@ -454,9 +462,9 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                         }
                     },
                 ) { Text(if (recorder.active) "停止记录" else "开始记录") }
-                TextButton(enabled = recorder.hasData(), onClick = ::exportSession) { Text("导出 Debug 文件") }
+                ScheduleButton(style = MochiButtonStyle.Text, enabled = recorder.hasData(), onClick = ::exportSession) { Text("导出 Debug 文件") }
             }
-            Button(
+            ScheduleButton(
                 onClick = { read() },
                 enabled = !model.busy && progress == 100,
                 modifier = Modifier.weight(1f),
@@ -474,7 +482,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
         }
     }
     if (prompt)
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { prompt = false },
             title = { Text("确认本地账号") },
             text = {
@@ -489,7 +497,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                 }
             },
             confirmButton = {
-                TextButton(
+                ScheduleButton(style = MochiButtonStyle.Text,
                     enabled = student.matches(Regex("[A-Za-z0-9_-]{5,32}")),
                     onClick = {
                         prompt = false
@@ -499,11 +507,11 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                     Text("确认")
                 }
             },
-            dismissButton = { TextButton(onClick = { prompt = false }) { Text("取消") } },
+            dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { prompt = false }) { Text("取消") } },
         )
     model.diagnostics?.let { report ->
         val clipboard = LocalClipboardManager.current
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { model.diagnostics = null },
             title = { Text("网页调试快照") },
             text = {
@@ -515,7 +523,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
+                    ScheduleButton(style = MochiButtonStyle.Text,
                         onClick = {
                             clipboard.setText(AnnotatedString(report))
                             model.diagnostics = null
@@ -523,7 +531,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                     ) {
                         Text("复制全部")
                     }
-                    TextButton(
+                    ScheduleButton(style = MochiButtonStyle.Text,
                         onClick = {
                             val file = File(context.cacheDir, "gltu-web-debug-${System.currentTimeMillis()}.txt")
                             file.writeText(report)
@@ -544,7 +552,7 @@ fun WebImportScreen(model: CampusModel, service: Service?, fullSync: Boolean = f
                     }
                 }
             },
-            dismissButton = { TextButton(onClick = { model.diagnostics = null }) { Text("关闭") } },
+            dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { model.diagnostics = null }) { Text("关闭") } },
         )
     }
 }

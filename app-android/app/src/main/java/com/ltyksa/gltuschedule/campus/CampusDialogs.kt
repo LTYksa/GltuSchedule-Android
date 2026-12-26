@@ -2,8 +2,8 @@ package com.ltyksa.gltuschedule.campus
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,7 +15,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ltyksa.gltuschedule.data.SemesterStore
 import com.ltyksa.gltuschedule.model.Course
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import java.time.LocalDateTime
+import ui.feice.mochi.basic.MochiButtonStyle
 
 @Composable
 fun ExamEditor(e: Exam, existing: Boolean, close: () -> Unit, save: (Exam) -> Unit) {
@@ -121,7 +123,7 @@ fun ExamEditor(e: Exam, existing: Boolean, close: () -> Unit, save: (Exam) -> Un
                         }
                     }
                     if (existing)
-                        TextButton(
+                        ScheduleButton(style = MochiButtonStyle.Text,
                             onClick = {
                                 if (deleting) save(e.copy(hidden = true)) else deleting = true
                             }
@@ -133,8 +135,8 @@ fun ExamEditor(e: Exam, existing: Boolean, close: () -> Unit, save: (Exam) -> Un
                         }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = close) { Text("取消") }
-                    Button(
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = close) { Text("取消") }
+                    ScheduleButton(
                         enabled = valid,
                         onClick = {
                             save(
@@ -229,8 +231,8 @@ fun MergeDialog(model: CampusModel, done: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = ::dismiss, enabled = !model.busy) { Text("取消") }
-                    Button(
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = ::dismiss, enabled = !model.busy) { Text("取消") }
+                    ScheduleButton(
                         enabled = !model.busy && (week.toIntOrNull() ?: 0) in 1..30,
                         onClick = {
                             model.confirm(school.filterValues { it }.keys, week.toInt(), done)

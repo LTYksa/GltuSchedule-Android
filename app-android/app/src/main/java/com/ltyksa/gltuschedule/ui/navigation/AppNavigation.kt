@@ -4,7 +4,12 @@
 // 「关于」已并入设置页，不再单独占底部标签。
 package com.ltyksa.gltuschedule.ui.navigation
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
+import ui.feice.mochi.basic.MochiTabBarDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
@@ -12,17 +17,19 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -30,7 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -42,12 +48,20 @@ import com.ltyksa.gltuschedule.campus.*
 import com.ltyksa.gltuschedule.ui.edit.EditCourseScreen
 import com.ltyksa.gltuschedule.ui.import.WebImportScreen
 import com.ltyksa.gltuschedule.ui.schedule.ScheduleScreen
-import com.ltyksa.gltuschedule.ui.settings.SettingsScreen
-import com.ltyksa.gltuschedule.ui.settings.CourseReminderScreen
 import com.ltyksa.gltuschedule.ui.settings.CourseReminderAppearanceScreen
+import com.ltyksa.gltuschedule.ui.settings.CourseReminderScreen
+import com.ltyksa.gltuschedule.ui.settings.SettingsScreen
 import com.ltyksa.gltuschedule.ui.share.CourseShareScreen
 import com.ltyksa.gltuschedule.ui.today.TodayScreen
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.awaitCancellation
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.effect.glass.*
+
+// Pages draw under the floating tab bar. Only scrollable content needs trailing space.
+internal val LocalTabPadding = staticCompositionLocalOf { PaddingValues(0.dp) }
 
 /** 一级导航目的地（带底部导航）。 */
 enum class AppDestination(val route: String, val label: String, val icon: ImageVector) {
@@ -116,132 +130,144 @@ fun ScheduleApp() {
         campus.message = ""
         navController.navigate(if (fullSync) Routes.CAMPUS_SYNC else Routes.portal(service))
     }
-    MergeDialog(campus) {
-        if (currentRoute == Routes.PORTAL || currentRoute == Routes.WEB_IMPORT)
-            navController.navigateUp()
-    }
-    Scaffold(
-        topBar = {
-            if (secondary) {
-                TopAppBar(
-                    title = {
-                        Text(Routes.titleOf(currentRoute), fontWeight = FontWeight.SemiBold)
+    val backdrop = rememberMochiBackdrop(androidx.compose.material3.MaterialTheme.colorScheme.background)
+    val tabs = remember { AppDestination.entries.map { MochiTabItem(it.label, it.icon) }.toImmutableList() }
+    CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
+        MergeDialog(campus) {
+            if (currentRoute == Routes.PORTAL || currentRoute == Routes.WEB_IMPORT)
+                navController.navigateUp()
+        }
+        Scaffold(
+            topBar = {
+                if (secondary) {
+                    TopAppBar(
+                        title = {
+                            Text(Routes.titleOf(currentRoute), fontWeight = FontWeight.SemiBold)
+                        },
+                        navigationIcon = {
+                            MochiIconButton(onClick = { navController.navigateUp() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            }
+                        },
+                        colors =
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor =
+                                    androidx.compose.material3.MaterialTheme.colorScheme.surface
+                            ),
+                    )
+                }
+            },
+            bottomBar = {
+                if (!secondary) {
+                    MochiTabBar(
+                        selectedIndex = AppDestination.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0),
+                        items = tabs,
+                        backdrop = backdrop,
+                        behavior = MochiTabBarDefaults.iconOnlyBehavior(selectedLabelOnly = true),
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                            .padding(bottom = 12.dp),
+                        onSelect = { index ->
+                            navController.navigate(AppDestination.entries[index].route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
+                }
+            },
+        ) { innerPadding ->
+            CompositionLocalProvider(LocalTabPadding provides innerPadding) {
+                NavHost(
+                    navController = navController,
+                    startDestination = AppDestination.SCHEDULE.route,
+                    modifier = Modifier.mochiBackdropSource(backdrop)
+                        .background(Brush.verticalGradient(listOf(
+                            MaterialTheme.colorScheme.surface,
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = .45f),
+                        )))
+                        .then(if (secondary) Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()
+                            else Modifier)
+                        .clipToBounds(),
+                    enterTransition = {
+                        fadeIn(tween(200)) + if (Routes.isSecondary(targetState.destination.route))
+                            slideInHorizontally(tween(320)) { it / 4 } else scaleIn(initialScale = .97f)
                     },
-                    navigationIcon = {
-                        IconButton(onClick = { navController.navigateUp() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    exitTransition = { fadeOut(tween(150)) },
+                    popEnterTransition = { fadeIn(tween(220)) + scaleIn(initialScale = .97f) },
+                    popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(260)) { it / 4 } },
+                ) {
+                    // ---------- 一级页面 ----------
+                    composable(AppDestination.SCHEDULE.route) {
+                        ScheduleScreen(
+                            campus = campus,
+                            onCampus = { navController.navigate(Routes.CAMPUS) { launchSingleTop = true } },
+                            onExams = { navController.navigate(Service.EXAMS.name) },
+                            onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
+                            onEditCourse = { id -> navController.navigate(Routes.editCourse(id)) },
+                        )
+                    }
+                    composable(AppDestination.TODAY.route) {
+                        TodayScreen(
+                            campus = campus,
+                            onExams = { navController.navigate(Service.EXAMS.name) },
+                        )
+                    }
+                    composable(AppDestination.SETTINGS.route) {
+                        SettingsScreen(
+                            onNavigateToWebImport = {
+                                campus.message = ""
+                                navController.navigate(Routes.WEB_IMPORT)
+                            },
+                            onNavigateToShare = { navController.navigate(Routes.SHARE) },
+                            onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
+                            onNavigateToCourseReminder = { navController.navigate(Routes.COURSE_REMINDER) },
+                        )
+                    }
+
+                    // ---------- 二级页面（置顶返回栏） ----------
+                    composable(Routes.WEB_IMPORT) {
+                        WebImportScreen(campus, Service.UPDATE) { navController.navigateUp() }
+                    }
+                    composable(Routes.CAMPUS_SYNC) {
+                        WebImportScreen(campus, null, fullSync = true) { navController.navigateUp() }
+                    }
+                    composable(Routes.PORTAL) { entry ->
+                        val service =
+                            Service.entries.firstOrNull { it.name == entry.arguments?.getString("service") }
+                        WebImportScreen(campus, service) { navController.navigateUp() }
+                    }
+                    composable(Routes.CAMPUS) {
+                        CampusScreen(campus, null, { navController.navigate(it.name) }, ::portal)
+                    }
+                    Service.entries.forEach { service ->
+                        composable(service.name) {
+                            CampusScreen(campus, service, { navController.navigate(it.name) }, ::portal)
                         }
-                    },
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor =
-                                androidx.compose.material3.MaterialTheme.colorScheme.surface
-                        ),
-                )
-            }
-        },
-        bottomBar = {
-            if (!secondary) {
-                NavigationBar {
-                    val currentDestination = backStackEntry?.destination
-                    AppDestination.entries.forEach { destination ->
-                        NavigationBarItem(
-                            selected =
-                                currentDestination?.hierarchy?.any {
-                                    it.route == destination.route
-                                } == true,
-                            onClick = {
-                                navController.navigate(destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(destination.icon, contentDescription = destination.label)
-                            },
-                            label = { Text(destination.label) },
+                    }
+                    composable(Routes.SHARE) { CourseShareScreen(onDone = { navController.navigateUp() }) }
+                    composable(Routes.COURSE_REMINDER) {
+                        CourseReminderScreen(
+                            onNavigateToAppearance = { navController.navigate(Routes.COURSE_REMINDER_APPEARANCE) },
+                        )
+                    }
+                    composable(Routes.COURSE_REMINDER_APPEARANCE) {
+                        CourseReminderAppearanceScreen()
+                    }
+                    composable(Routes.EDIT_COURSE) {
+                        EditCourseScreen(courseId = null, onDone = { navController.navigateUp() })
+                    }
+                    composable(
+                        route = Routes.EDIT_COURSE_ARG,
+                        arguments = listOf(navArgument("courseId") { type = NavType.LongType }),
+                    ) { entry ->
+                        EditCourseScreen(
+                            courseId = entry.arguments?.getLong("courseId"),
+                            onDone = { navController.navigateUp() },
                         )
                     }
                 }
-            }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = AppDestination.SCHEDULE.route,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            // ---------- 一级页面 ----------
-            composable(AppDestination.SCHEDULE.route) {
-                ScheduleScreen(
-                    campus = campus,
-                    onCampus = { navController.navigate(Routes.CAMPUS) { launchSingleTop = true } },
-                    onExams = { navController.navigate(Service.EXAMS.name) },
-                    onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
-                    onEditCourse = { id -> navController.navigate(Routes.editCourse(id)) },
-                )
-            }
-            composable(AppDestination.TODAY.route) {
-                TodayScreen(
-                    campus = campus,
-                    onExams = { navController.navigate(Service.EXAMS.name) },
-                )
-            }
-            composable(AppDestination.SETTINGS.route) {
-                SettingsScreen(
-                    onNavigateToWebImport = {
-                        campus.message = ""
-                        navController.navigate(Routes.WEB_IMPORT)
-                    },
-                    onNavigateToShare = { navController.navigate(Routes.SHARE) },
-                    onAddCourse = { navController.navigate(Routes.EDIT_COURSE) },
-                    onNavigateToCourseReminder = { navController.navigate(Routes.COURSE_REMINDER) },
-                )
-            }
-
-            // ---------- 二级页面（置顶返回栏） ----------
-            composable(Routes.WEB_IMPORT) {
-                WebImportScreen(campus, Service.UPDATE) { navController.navigateUp() }
-            }
-            composable(Routes.CAMPUS_SYNC) {
-                WebImportScreen(campus, null, fullSync = true) { navController.navigateUp() }
-            }
-            composable(Routes.PORTAL) { entry ->
-                val service =
-                    Service.entries.firstOrNull { it.name == entry.arguments?.getString("service") }
-                WebImportScreen(campus, service) { navController.navigateUp() }
-            }
-            composable(Routes.CAMPUS) {
-                CampusScreen(campus, null, { navController.navigate(it.name) }, ::portal)
-            }
-            Service.entries.forEach { service ->
-                composable(service.name) {
-                    CampusScreen(campus, service, { navController.navigate(it.name) }, ::portal)
-                }
-            }
-            composable(Routes.SHARE) { CourseShareScreen(onDone = { navController.navigateUp() }) }
-            composable(Routes.COURSE_REMINDER) {
-                CourseReminderScreen(
-                    onNavigateToAppearance = { navController.navigate(Routes.COURSE_REMINDER_APPEARANCE) },
-                )
-            }
-            composable(Routes.COURSE_REMINDER_APPEARANCE) {
-                CourseReminderAppearanceScreen()
-            }
-            composable(Routes.EDIT_COURSE) {
-                EditCourseScreen(courseId = null, onDone = { navController.navigateUp() })
-            }
-            composable(
-                route = Routes.EDIT_COURSE_ARG,
-                arguments = listOf(navArgument("courseId") { type = NavType.LongType }),
-            ) { entry ->
-                EditCourseScreen(
-                    courseId = entry.arguments?.getLong("courseId"),
-                    onDone = { navController.navigateUp() },
-                )
             }
         }
     }

@@ -26,10 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,8 +52,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ltyksa.gltuschedule.data.BackgroundImageStore
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import kotlin.math.max
 import kotlin.math.roundToInt
+import ui.feice.mochi.basic.MochiButtonStyle
 
 /**
  * 壁纸裁切屏。
@@ -107,7 +107,7 @@ fun BackgroundCropScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (message != null) {
-                        TextButton(onClick = onCancel) { Text("返回") }
+                        ScheduleButton(style = MochiButtonStyle.Text, onClick = onCancel) { Text("返回") }
                     }
                 }
                 return@Box
@@ -204,10 +204,10 @@ fun BackgroundCropScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = onCancel) {
+                        ScheduleButton(style = MochiButtonStyle.Text, onClick = onCancel) {
                             Text("取消", color = Color.White)
                         }
-                        TextButton(
+                        ScheduleButton(style = MochiButtonStyle.Text,
                             onClick = {
                                 scale = minScale
                                 offset = Offset.Zero
@@ -215,7 +215,7 @@ fun BackgroundCropScreen(
                         ) {
                             Text("铺满屏幕", color = Color.White)
                         }
-                        Button(
+                        ScheduleButton(
                             onClick = {
                                 val out = cropToViewport(src, scale, offset, vw, vh)
                                 if (out != null) onConfirm(out) else onCancel()

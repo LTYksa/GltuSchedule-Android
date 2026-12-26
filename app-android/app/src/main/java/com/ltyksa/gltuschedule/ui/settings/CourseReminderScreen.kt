@@ -25,24 +25,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,9 +65,16 @@ import com.ltyksa.gltuschedule.notification.ReminderSettings
 import com.ltyksa.gltuschedule.notification.ReminderTestNotification
 import com.ltyksa.gltuschedule.notification.ShizukuRingerController
 import com.ltyksa.gltuschedule.notification.SuperIslandNotification
+import com.ltyksa.gltuschedule.ui.common.GlassDialog
 import com.ltyksa.gltuschedule.ui.common.NumberWheel
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiDropdown
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiSwitch
 
 @Composable
 fun CourseReminderScreen(
@@ -87,7 +88,6 @@ fun CourseReminderScreen(
     var showPreClassDialog by remember { mutableStateOf(false) }
     var showNextDayDialog by remember { mutableStateOf(false) }
     var showInClassDialog by remember { mutableStateOf(false) }
-    var dndMenuExpanded by remember { mutableStateOf(false) }
     var pendingMaster by remember { mutableStateOf<Boolean?>(null) }
     var pendingTest by remember { mutableStateOf(false) }
     var notificationGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
@@ -234,45 +234,26 @@ fun CourseReminderScreen(
             )
             if (settings.dndEnabled && masterEnabled) {
                 CardDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { dndMenuExpanded = true }
-                        .padding(horizontal = 16.dp, vertical = 15.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("勿扰模式档位", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(dndLabel(settings.dndMode), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(5.dp))
-                    Text("⌄", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    DropdownMenu(
-                        expanded = dndMenuExpanded,
-                        onDismissRequest = { dndMenuExpanded = false },
-                    ) {
-                        listOf(
-                            ReminderPreference.DND_TOTAL to "完全勿扰",
-                            ReminderPreference.DND_SILENT to "静音模式",
-                            ReminderPreference.DND_PRIORITY to "勿扰模式",
-                        ).forEach { (mode, label) ->
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    dndMenuExpanded = false
-                                    viewModel.update { it.copy(dndMode = mode) }
-                                    if (mode != ReminderPreference.DND_SILENT && !dndGranted) openDndSettings(context)
-                                },
-                            )
-                        }
-                    }
+                ChoiceRow(
+                    "勿扰模式档位",
+                    settings.dndMode,
+                    listOf(
+                        ReminderPreference.DND_TOTAL to "完全勿扰",
+                        ReminderPreference.DND_SILENT to "静音模式",
+                        ReminderPreference.DND_PRIORITY to "勿扰模式",
+                    ),
+                ) { mode ->
+                    viewModel.update { it.copy(dndMode = mode) }
+                    if (mode != ReminderPreference.DND_SILENT && !dndGranted) openDndSettings(context)
                 }
                 if (!dndGranted) {
-                    TextButton(
+                    ScheduleButton(style = MochiButtonStyle.Text,
                         onClick = { openDndSettings(context) },
                         modifier = Modifier.padding(start = 10.dp, bottom = 4.dp),
                     ) { Text("授予勿扰权限") }
                 }
                 if (shizukuInUse && !shizukuAuthorized) {
-                    TextButton(
+                    ScheduleButton(style = MochiButtonStyle.Text,
                         onClick = {
                             if (!shizukuRunning) {
                                 Toast.makeText(context, "请先安装并启动 Shizuku", Toast.LENGTH_SHORT).show()
@@ -367,7 +348,7 @@ fun CourseReminderScreen(
               )
           }
       }
-      Button(
+      ScheduleButton(
           onClick = {
               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
                   pendingTest = true
@@ -380,7 +361,7 @@ fun CourseReminderScreen(
               .fillMaxWidth()
               .padding(horizontal = 16.dp, vertical = 10.dp)
               .height(56.dp),
-          shape = RoundedCornerShape(28.dp),
+          cornerRadius = 28.dp,
       ) {
           Text(testActionLabel(settings, SuperIslandNotification.isSupported(context)))
       }
@@ -508,7 +489,7 @@ fun CourseReminderAppearanceScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
                 )
                 if (!shizukuAuthorized) {
-                    TextButton(
+                    ScheduleButton(style = MochiButtonStyle.Text,
                         onClick = {
                             if (!shizukuRunning) {
                                 ShizukuRingerController.openActivation(context)
@@ -583,7 +564,7 @@ fun CourseReminderAppearanceScreen(
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             )
-            TextButton(
+            ScheduleButton(style = MochiButtonStyle.Text,
                 onClick = {
                     viewModel.update { it.copy(labelRules = rulesDraft, labelOverrides = overridesDraft) }
                     showPreview = true
@@ -594,7 +575,7 @@ fun CourseReminderAppearanceScreen(
     }
 
     if (showPreview) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showPreview = false },
             title = { Text("缩写预览") },
             text = {
@@ -623,32 +604,32 @@ fun CourseReminderAppearanceScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showPreview = false }) { Text("完成") } },
+            confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { showPreview = false }) { Text("完成") } },
         )
     }
     if (confirmDisableNetworkPause && settings.islandNetworkPause) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmDisableNetworkPause = false },
             title = { Text("关闭联网限制？") },
             text = { Text("关闭后，课程提醒可能无法显示在小米超级岛上。确定要关闭吗？") },
             confirmButton = {
-                TextButton(onClick = {
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                     confirmDisableNetworkPause = false
                     viewModel.update { it.copy(islandNetworkPause = false) }
                 }) { Text("确认关闭") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDisableNetworkPause = false }) { Text("保持开启") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { confirmDisableNetworkPause = false }) { Text("保持开启") }
             },
         )
     }
     if (showPromotedPermissionPrompt) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showPromotedPermissionPrompt = false },
             title = { Text("申请实时通知权限") },
             text = { Text("授权后，系统可以在通知区域持续显示课程倒计时和课中状态。") },
             confirmButton = {
-                TextButton(
+                ScheduleButton(style = MochiButtonStyle.Text,
                     onClick = {
                         showPromotedPermissionPrompt = false
                         openPromotedSettings(context)
@@ -656,7 +637,7 @@ fun CourseReminderAppearanceScreen(
                 ) { Text("前往授权") }
             },
             dismissButton = {
-                TextButton(onClick = { showPromotedPermissionPrompt = false }) { Text("稍后") }
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { showPromotedPermissionPrompt = false }) { Text("稍后") }
             },
         )
     }
@@ -666,7 +647,7 @@ fun CourseReminderAppearanceScreen(
 private fun ReminderCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = MochiRoundedRectangle(28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         content = content,
@@ -714,7 +695,7 @@ private fun ReminderSwitchRow(
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
-        Switch(
+        MochiSwitch(
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange,
@@ -773,7 +754,7 @@ private fun PreClassSettingsDialog(
     var end by remember(settings.preClassEndSection, totalSections) {
         mutableIntStateOf(if (settings.preClassEndSection == 0) totalSections else settings.preClassEndSection.coerceIn(1, totalSections))
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("课前提醒设置") },
         text = {
@@ -813,9 +794,9 @@ private fun PreClassSettingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(minutes, start, if (end >= totalSections) 0 else end) }) { Text("保存") }
+            ScheduleButton(style = MochiButtonStyle.Text, onClick = { onConfirm(minutes, start, if (end >= totalSections) 0 else end) }) { Text("保存") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("取消") } },
     )
 }
 
@@ -828,7 +809,7 @@ private fun NextDayTimeDialog(
 ) {
     var selectedHour by remember(hour) { mutableIntStateOf(hour) }
     var selectedMinute by remember(minute) { mutableIntStateOf(minute) }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("次日提醒时间") },
         text = {
@@ -853,8 +834,8 @@ private fun NextDayTimeDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(selectedHour, selectedMinute) }) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { onConfirm(selectedHour, selectedMinute) }) { Text("保存") } },
+        dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("取消") } },
     )
 }
 
@@ -867,7 +848,7 @@ private fun InClassTimingDialog(
 ) {
     var selectedMode by remember(mode) { mutableIntStateOf(mode) }
     var selectedMinutes by remember(leadMinutes) { mutableIntStateOf(leadMinutes) }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text("课中提醒时间") },
         text = {
@@ -897,55 +878,41 @@ private fun InClassTimingDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(selectedMode, selectedMinutes) }) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = { onConfirm(selectedMode, selectedMinutes) }) { Text("保存") } },
+        dismissButton = { ScheduleButton(style = MochiButtonStyle.Text, onClick = onDismiss) { Text("取消") } },
     )
 }
 
 @Composable
 private fun SlotDropdownRow(title: String, selected: Int, onSelected: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val options = listOf("课程名", "上课地点", "倒计时")
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(options[selected.coerceIn(0, options.lastIndex)], color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEachIndexed { index, option ->
-                DropdownMenuItem(
-                    text = { Text(option) },
-                    onClick = { expanded = false; onSelected(index) },
-                )
-            }
-        }
-    }
+    ChoiceRow(title, selected, listOf(0 to "课程名", 1 to "上课地点", 2 to "倒计时"), onSelected)
 }
 
 @Composable
 private fun ScopeDropdownRow(scope: Int, onSelected: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
     val options = listOf(
         ReminderPreference.LABEL_SCOPE_OFF to "关闭",
         ReminderPreference.LABEL_SCOPE_LOCATION to "只精简地点",
         ReminderPreference.LABEL_SCOPE_COURSE to "只精简课程名",
         ReminderPreference.LABEL_SCOPE_BOTH to "课程名和地点",
     )
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ChoiceRow("缩写范围", scope, options, onSelected)
+}
+
+@Composable
+private fun ChoiceRow(title: String, selected: Int, options: List<Pair<Int, String>>, onSelected: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    MochiDropdown(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        items = remember(options) { options.map { MochiItem(it.second) }.toImmutableList() },
+        selectedIndex = index,
+        onItemClick = { onSelected(options[it].first) },
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Text("缩写范围", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(options.first { it.first == scope }.second, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (value, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = { expanded = false; onSelected(value) },
-                )
-            }
-        }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(options[index].second + "  ⌄", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -973,11 +940,6 @@ private fun testActionLabel(settings: ReminderSettings, islandSupported: Boolean
     else -> "测试通知"
 }
 
-private fun dndLabel(mode: Int) = when (mode) {
-    ReminderPreference.DND_TOTAL -> "完全勿扰"
-    ReminderPreference.DND_PRIORITY -> "勿扰模式"
-    else -> "静音模式"
-}
 
 private fun permissionCount(
     notification: Boolean,

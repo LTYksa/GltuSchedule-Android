@@ -90,6 +90,7 @@ dependencies {
 
     // Compose（BOM 统一版本）
     implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.mochi.compose)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -117,6 +118,7 @@ dependencies {
         testImplementation("org.robolectric:robolectric:4.14.1")
         testImplementation(platform(libs.androidx.compose.bom))
         testImplementation(libs.androidx.compose.ui.test.junit4)
+        testImplementation(libs.androidx.espresso.core)
     }
     // 单元测试使用真实的 org.json 实现（android.jar 里的是会抛异常的桩）
     testImplementation(libs.org.json)

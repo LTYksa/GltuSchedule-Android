@@ -4,6 +4,7 @@
 // 这样用户随时改提醒时间（1–60 分钟）都能干净重排、不残留旧闹钟，闹钟数量也可控。
 package com.ltyksa.gltuschedule.notification
 
+import com.ltyksa.gltuschedule.R
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -504,7 +505,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val displayLocation = ReminderLabelFormatter.location(location.orEmpty(), settings)
         val content = listOf("$startTime 开始", displayLocation).filter(String::isNotBlank).joinToString(" · ")
         val notification = Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_agenda)
+            .setSmallIcon(R.drawable.ic_course_notification)
+            .setColor(0xFF5364B8.toInt())
             .setContentTitle("$advance 分钟后上课：$displayTitle")
             .setContentText(content)
             .setWhen(startMillis)
@@ -568,7 +570,8 @@ class CourseStatusReceiver : BroadcastReceiver() {
                 settings,
             )
             val notification = Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_agenda)
+                .setSmallIcon(R.drawable.ic_course_notification)
+                .setColor(0xFF5364B8.toInt())
                 .setContentTitle("正在上课：$courseName")
                 .setContentText(detail)
                 .setWhen(endMillis)
@@ -618,7 +621,8 @@ class NextDayReminderReceiver : BroadcastReceiver() {
                             }
                         }
                         val notification = Notification.Builder(context, ClassReminderScheduler.NEXT_DAY_CHANNEL_ID)
-                            .setSmallIcon(android.R.drawable.ic_menu_agenda)
+                            .setSmallIcon(R.drawable.ic_course_notification)
+                            .setColor(0xFF5364B8.toInt())
                             .setContentTitle("明日课程提醒")
                             .setContentText(detail)
                             .setAutoCancel(true)

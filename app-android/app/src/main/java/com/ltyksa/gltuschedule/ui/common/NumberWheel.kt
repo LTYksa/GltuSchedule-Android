@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,7 +82,7 @@ fun NumberWheel(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(itemHeight)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(MochiRoundedRectangle(10.dp))
                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
         )
 

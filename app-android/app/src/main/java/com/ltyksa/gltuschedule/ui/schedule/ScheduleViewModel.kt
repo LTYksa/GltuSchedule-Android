@@ -40,7 +40,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 周次 / 学期 ----------------
 
-    private val _selectedWeek = MutableStateFlow(SemesterStore.currentWeek(app))
+    private val _selectedWeek = MutableStateFlow(SemesterStore.currentWeek(app).coerceIn(1, WEEK_COUNT))
     val selectedWeek: StateFlow<Int> = _selectedWeek.asStateFlow()
 
     private val _semesterName = MutableStateFlow(SemesterStore.semesterName(app))
@@ -164,7 +164,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun setCurrentWeek(week: Int) {
         val ctx = getApplication<Application>()
-        val w = week.coerceIn(1, 30)
+        val w = week.coerceIn(1, WEEK_COUNT)
         val thisMonday = LocalDate.now()
             .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val startDate = thisMonday.minusWeeks((w - 1).toLong())
@@ -176,7 +176,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
         // 重新锚定之后「今天」落在第几周就由新的 firstMonday 推出来。
         // 用 currentWeek() 而不是直接写 w —— 语义上改的是"今天是第几周"，
         // 视图跟着"今天所在的周"走，而不是"跳到用户填的那个数字"。
-        _selectedWeek.value = SemesterStore.currentWeek(ctx)
+        selectWeek(SemesterStore.currentWeek(ctx))
         rescheduleReminders()
     }
 
@@ -286,6 +286,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 今天（跨零点 / 从后台回到前台时刷新）。 */
     private val _today = MutableStateFlow(LocalDate.now())
+    val today = _today.asStateFlow()
 
     /** 今天在本周日期行里的下标（-1 = 不在本周）。 */
     val todayIndex: StateFlow<Int> =
@@ -399,7 +400,7 @@ class ScheduleViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 操作 ----------------
 
-    fun selectWeek(week: Int) { _selectedWeek.value = week.coerceIn(1, 30) }
+    fun selectWeek(week: Int) { _selectedWeek.value = week.coerceIn(1, WEEK_COUNT) }
 
     fun previousWeek() = selectWeek(_selectedWeek.value - 1)
 

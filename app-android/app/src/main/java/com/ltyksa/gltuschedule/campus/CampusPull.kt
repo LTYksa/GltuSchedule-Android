@@ -2,7 +2,7 @@ package com.ltyksa.gltuschedule.campus
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.*
@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,7 +30,7 @@ fun CampusPull(open: () -> Unit, content: @Composable () -> Unit) {
             if (fraction > 0f) {
                 Surface(
                     Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = MochiRoundedRectangle(28.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Row(
@@ -50,7 +51,7 @@ fun CampusPull(open: () -> Unit, content: @Composable () -> Unit) {
             }
         },
     ) {
-        Box(Modifier.fillMaxSize().offset(y = 64.dp * pull.distanceFraction)) { content() }
+        Box(Modifier.fillMaxSize().offset { IntOffset(0, (64.dp * pull.distanceFraction).roundToPx()) }) { content() }
     }
 }
 

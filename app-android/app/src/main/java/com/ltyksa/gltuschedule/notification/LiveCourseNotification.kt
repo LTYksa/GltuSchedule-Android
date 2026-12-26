@@ -1,5 +1,6 @@
 package com.ltyksa.gltuschedule.notification
 
+import com.ltyksa.gltuschedule.R
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
@@ -150,7 +151,8 @@ internal object LiveCourseNotification {
         if (island && !course.preview) SuperIslandNotification.ensureChannel(context)
         val channel = if (island) SuperIslandNotification.CHANNEL_ID else ClassReminderScheduler.CHANNEL_ID
         val builder = Notification.Builder(context, channel)
-            .setSmallIcon(android.R.drawable.ic_menu_agenda)
+            .setSmallIcon(R.drawable.ic_course_notification)
+            .setColor(0xFF5364B8.toInt())
             .setContentTitle(if (inClass) "正在上课：$title" else title)
             .setContentText(listOf(status, if (inClass) "" else course.startTime, location).filter(String::isNotBlank).joinToString(" · "))
             .setContentIntent(PendingIntent.getActivity(

@@ -1,6 +1,12 @@
 // GLTU 课表 App —— 设置页（获取课表 + 节假日屏蔽与同步 + 上课提醒时间 + 同步日历）
 package com.ltyksa.gltuschedule.ui.settings
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import com.ltyksa.gltuschedule.ui.navigation.LocalTabPadding
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,16 +22,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,13 +45,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ltyksa.gltuschedule.AppInfo
 import com.ltyksa.gltuschedule.GltuScheduleApp
-import com.ltyksa.gltuschedule.data.HolidayManager
 import com.ltyksa.gltuschedule.data.HolidayType
 import com.ltyksa.gltuschedule.data.SemesterStore
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import com.ltyksa.gltuschedule.ui.common.SettingSwitchRow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ui.feice.mochi.basic.MochiButtonStyle
 
 @Composable
 fun SettingsScreen(
@@ -85,62 +90,21 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .verticalScroll(rememberScrollState())
+            .padding(bottom = LocalTabPadding.current.calculateBottomPadding())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
-        // ---------- 获取课表 ----------
+        Text("获取课表", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("获取课表", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "三种方式任选，也可以混用",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("① 手动添加课程", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "自己录入课程名/地点/时间，最稳妥，不依赖学校系统",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                TextButton(onClick = onAddCourse) { Text("去添加") }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("② 课表分享码", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "导入同学分享的课表，或把自己的课表导出给对方",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                TextButton(onClick = onNavigateToShare) { Text("导出 / 导入分享码") }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("③ 教务系统导入", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "登录正方教务后打开个人课表，点击「预览课表」，核对变化后合并",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                TextButton(onClick = onNavigateToWebImport) { Text("进入教务系统导入") }
-            }
+            SettingsAction("教务系统导入", "登录后预览并合并课表", onNavigateToWebImport)
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+            SettingsAction("课表分享码", "导出课表或导入同学的分享码", onNavigateToShare)
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+            SettingsAction("手动添加课程", "填写课程、地点和上课时间", onAddCourse)
         }
 
         // ---------- 当前学期 ----------
@@ -216,7 +180,7 @@ fun SettingsScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { viewModel.syncHolidays() }, enabled = !syncing) {
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = { viewModel.syncHolidays() }, enabled = !syncing) {
                         if (syncing) {
                             CircularProgressIndicator(
                                 modifier = Modifier
@@ -249,7 +213,7 @@ fun SettingsScreen(
                 }
 
                 // 已收录假期清单（用户可自行核对是不是中国大陆的节日）
-                TextButton(onClick = { showHolidayList = !showHolidayList }) {
+                ScheduleButton(style = MochiButtonStyle.Text, onClick = { showHolidayList = !showHolidayList }) {
                     Text(if (showHolidayList) "收起假期清单" else "查看已收录的假期清单（${holidayList.size} 条）")
                 }
                 if (showHolidayList) {
@@ -343,7 +307,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                         if (viewModel.hasCalendarPermission()) {
                             viewModel.syncToCalendar()
                         } else {
@@ -397,7 +361,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = MochiRoundedRectangle(6.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
@@ -412,7 +376,7 @@ fun SettingsScreen(
                 AboutRow("作者", AppInfo.AUTHOR)
                 AboutRow("开源", "${AppInfo.OPEN_SOURCE}，欢迎 Star / Issue / PR")
                 if (AppInfo.GITHUB_URL.isNotBlank()) {
-                    TextButton(onClick = { openUrl(context, AppInfo.GITHUB_URL) }) {
+                    ScheduleButton(style = MochiButtonStyle.Text, onClick = { openUrl(context, AppInfo.GITHUB_URL) }) {
                         Text("查看 GitHub 仓库")
                     }
                 }
@@ -446,5 +410,17 @@ private fun openUrl(context: android.content.Context, url: String) {
             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+    }
+}
+
+@Composable
+private fun SettingsAction(label: String, hint: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
     }
 }

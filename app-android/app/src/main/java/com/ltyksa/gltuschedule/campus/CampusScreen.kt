@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -19,15 +19,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ltyksa.gltuschedule.notification.ClassReminderScheduler
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiSwitch
 
 private fun Double.pretty() = "%.2f".format(java.util.Locale.ROOT, this).trimEnd('0').trimEnd('.')
 
@@ -44,7 +47,7 @@ private fun ServiceCard(
     Surface(
         onClick = { open(service) },
         modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
+        shape = MochiRoundedRectangle(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,7 +120,7 @@ fun CampusScreen(
                 item {
                     Surface(
                         onClick = { portal(null, true) },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = MochiRoundedRectangle(22.dp),
                         color = colors.primaryContainer,
                     ) {
                         Row(
@@ -144,7 +147,7 @@ fun CampusScreen(
                     item {
                         Surface(
                             Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = MochiRoundedRectangle(18.dp),
                             color = colors.surfaceContainerLow,
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,7 +176,7 @@ fun CampusScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (item.state == SyncItemState.FAILED) {
-                                            TextButton(
+                                            ScheduleButton(style = MochiButtonStyle.Text,
                                                 enabled = !model.syncState.active,
                                                 onClick = { portal(item.service, false) },
                                             ) { Text("重试") }
@@ -217,6 +220,15 @@ fun CampusScreen(
                             Modifier.weight(1f),
                             open,
                         )
+                        ServiceCard(
+                            Service.UPDATE,
+                            Icons.Default.Refresh,
+                            MaterialTheme.colorScheme.primary,
+                            "同步与自动检查",
+                            model.lastUpdate.ifBlank { "查看更新记录" },
+                            Modifier.weight(1f),
+                            open,
+                        )
                     }
                 }
                 item {
@@ -225,11 +237,11 @@ fun CampusScreen(
                         supportingContent = {
                             Text(if (model.debug) "记录页面结构、读取阶段和解析结果，导出脱敏 Debug 文件" else "遇到解析问题时开启，仅本次使用")
                         },
-                        trailingContent = { Switch(model.debug, { model.debug = it }) },
+                        trailingContent = { MochiSwitch(model.debug, { model.debug = it }) },
                     )
                     if (model.debug && model.bound) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
+                            ScheduleButton(style = MochiButtonStyle.Text,
                                 enabled = !model.syncState.active,
                                 onClick = {
                                     scope.launch {
@@ -242,7 +254,7 @@ fun CampusScreen(
                                 },
                             ) { Text("模拟自动更新") }
                             model.debugFile?.let { file ->
-                                TextButton(onClick = {
+                                ScheduleButton(style = MochiButtonStyle.Text, onClick = {
                                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "application/json"
@@ -255,7 +267,7 @@ fun CampusScreen(
                         }
                     }
                     if (model.bound || model.owner != "local")
-                        TextButton(onClick = model::signOut, enabled = !model.busy) {
+                        ScheduleButton(style = MochiButtonStyle.Text, onClick = model::signOut, enabled = !model.busy) {
                             Text("退出学校账号")
                         }
                 }
@@ -267,7 +279,7 @@ fun CampusScreen(
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        FilledTonalButton(onClick = { portal(service, false) }, enabled = !model.busy) {
+                        ScheduleButton(style = MochiButtonStyle.Tonal, onClick = { portal(service, false) }, enabled = !model.busy) {
                             Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                             Text(
                                 when (service) {
@@ -292,7 +304,7 @@ fun CampusScreen(
                 null -> Unit
                 Service.EXAMS -> {
                     item {
-                        OutlinedButton(
+                        ScheduleButton(style = MochiButtonStyle.Outlined,
                             onClick = {
                                 val t =
                                     LocalDateTime.now()
@@ -331,7 +343,7 @@ fun CampusScreen(
                             }
                         Surface(
                             onClick = { editor = exam },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = MochiRoundedRectangle(18.dp),
                             color = colors.surfaceContainerLow,
                         ) {
                             Column(
@@ -407,7 +419,7 @@ fun CampusScreen(
                             if (grades.isEmpty()) "尚未同步成绩" else "已获 ${earned.pretty()} 学分",
                             "按已同步的通过成绩统计，同一课程代码只计一次。毕业认定以教务系统为准。",
                         )
-                        TextButton(onClick = { portal(Service.GRADES, false) }) { Text("刷新各学期成绩") }
+                        ScheduleButton(style = MochiButtonStyle.Text, onClick = { portal(Service.GRADES, false) }) { Text("刷新各学期成绩") }
                     }
                     if (targets.isEmpty()) item { Text("尚未读取培养方案，毕业要求与剩余学分暂不可用。") }
                     items(targets) { t ->
@@ -467,7 +479,7 @@ fun CampusScreen(
 private fun Hint(title: String, detail: String) {
     Surface(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = MochiRoundedRectangle(16.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

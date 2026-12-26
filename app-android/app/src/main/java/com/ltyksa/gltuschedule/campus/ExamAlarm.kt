@@ -1,5 +1,6 @@
 package com.ltyksa.gltuschedule.campus
 
+import com.ltyksa.gltuschedule.R
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
@@ -33,7 +34,8 @@ class ExamAlarm : BroadcastReceiver() {
             )
         val notification =
             NotificationCompat.Builder(context, "exams")
-                .setSmallIcon(android.R.drawable.ic_menu_agenda)
+                .setSmallIcon(R.drawable.ic_course_notification)
+                .setColor(0xFF5364B8.toInt())
                 .setContentTitle("考试提醒 · " + intent.getStringExtra("subject"))
                 .setContentText(intent.getStringExtra("detail"))
                 .setContentIntent(open)
