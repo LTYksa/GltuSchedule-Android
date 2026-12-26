@@ -17,6 +17,16 @@ GltuSchedule 是一个**全程本地运行**的课程表 App，围绕桂林旅�
 > 房号→教学楼映射（旅勤楼/旅思楼/旅博楼/旅齐楼）、WebVPN 与 6 个校内教务入口、
 > 以及正方教务查询和通用网页课表解析器。
 
+## 课表预览
+
+| 自定义壁纸与悬浮导航 · 实机截图 | 切换周次与查看课程 · 动效演示 |
+| :---: | :---: |
+| <img src="docs/screenshots/schedule-wallpaper.jpg" width="280" alt="自定义壁纸延伸到状态栏和底部手势区，胶囊导航悬浮在课表上方"> | <img src="docs/screenshots/schedule-motion.gif" width="312" alt="切到下一周再返回，点开高等数学查看上课时间和教室，关闭详情回到原位"> |
+
+左右滑动课表或点箭头切换周次。点课程卡片，详情从原位展开，关闭后还能接着看刚才的课表。
+
+截图中的壁纸由用户自行设置。动图使用示例课程，由 Compose 界面测试逐帧生成。
+
 ## 🆕 功能更新
 
 - **校园生活**　关联学校账号后，在「校园生活」查看考试时间和考场，按学期查询成绩，核对已获学分与培养方案。
@@ -203,7 +213,7 @@ cd GltuSchedule-Android/app-android
 | 项 | 版本 |
 |---|---|
 | 语言 | Kotlin 2.0.21 |
-| UI | Jetpack Compose + Material 3（BOM 2024.10） |
+| UI | Jetpack Compose + [Mochi Compose](https://github.com/feice11/mochi-compose) + Material 3（Compose BOM 2026.02.00） |
 | 架构 | MVVM + Repository + 手动 DI（ServiceLocator） |
 | 本地存储 | Room 2.6.1（含迁移）、SharedPreferences |
 | 导航 | Navigation Compose 2.8.4 |
