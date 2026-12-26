@@ -13,7 +13,9 @@ import android.widget.RemoteViews
 import com.ltyksa.gltuschedule.R
 import com.ltyksa.gltuschedule.data.HolidayManager
 import com.ltyksa.gltuschedule.data.SemesterStore
-import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 open class ScheduleWidgetProvider : AppWidgetProvider() {
 
@@ -22,21 +24,35 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
             updateWidget(context, appWidgetManager, id)
         }
         // 每次系统周期刷新时顺带把「准点刷新」续上（23:30 / 最后一节课下课）
-        WidgetRefreshScheduler.schedule(context)
+        runAsync { WidgetRefreshScheduler.schedule(context) }
+    }
+
+    // 保持广播存活直到 Room 查询与闹钟注册完成。
+    private fun runAsync(work: () -> Unit) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                work()
+            } catch (e: Exception) {
+                android.util.Log.w("ScheduleWidget", "小组件刷新失败", e)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH) {
             // 刷新全部规格，并把下一次准点刷新排上
-            refreshAll(context)
+            runAsync { refreshAll(context) }
         }
     }
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        // 桌面上已经没有小部件了 → 撤掉准点闹钟，别白耗电
-        WidgetRefreshScheduler.cancel(context)
+        // onDisabled 仅代表当前规格的最后一个实例被移除。
+        runAsync { WidgetRefreshScheduler.schedule(context) }
     }
 
     companion object {
@@ -100,15 +116,22 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
             java.time.DayOfWeek.SUNDAY -> "周日"
         }
 
+        private fun providers(context: Context) = listOf(
+            ComponentName(context, ScheduleWidgetProvider::class.java),
+            ComponentName(context, ScheduleWidgetProviderSmall::class.java),
+            ComponentName(context, ScheduleWidgetProviderLarge::class.java),
+        )
+
+        fun hasWidgets(context: Context): Boolean {
+            val mgr = AppWidgetManager.getInstance(context)
+            return providers(context).any { mgr.getAppWidgetIds(it).isNotEmpty() }
+        }
+
         /** 课表数据变化后刷新所有规格的小部件。 */
+        @androidx.annotation.WorkerThread
         fun refreshAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
-            val providers = listOf(
-                ComponentName(context, ScheduleWidgetProvider::class.java),
-                ComponentName(context, ScheduleWidgetProviderSmall::class.java),
-                ComponentName(context, ScheduleWidgetProviderLarge::class.java),
-            )
-            for (provider in providers) {
+            for (provider in providers(context)) {
                 for (id in mgr.getAppWidgetIds(provider)) {
                     updateWidget(context, mgr, id)
                 }

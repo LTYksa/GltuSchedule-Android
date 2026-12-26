@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as GltuScheduleApp).onFirstActivityStart()
         enableEdgeToEdge()
 
         // 载入"个性换肤"设置

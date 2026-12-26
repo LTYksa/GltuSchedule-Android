@@ -5,6 +5,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.ltyksa.gltuschedule.database.entity.TimeSlotEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -15,7 +16,7 @@ interface TimeSlotDao {
     fun observeAll(): Flow<List<TimeSlotEntity>>
 
     @Query("SELECT * FROM time_slots ORDER BY slot_index ASC")
-    fun getAllSync(): List<TimeSlotEntity>
+    suspend fun getAll(): List<TimeSlotEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(slots: List<TimeSlotEntity>)
@@ -25,4 +26,10 @@ interface TimeSlotDao {
 
     @Query("DELETE FROM time_slots")
     suspend fun clearAll()
+
+    @Transaction
+    suspend fun replaceAll(slots: List<TimeSlotEntity>) {
+        clearAll()
+        upsertAll(slots)
+    }
 }

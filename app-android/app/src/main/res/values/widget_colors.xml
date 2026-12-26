@@ -1,0 +1,6 @@
+<resources>
+    <color name="widget_canvas">#F5F1F4FC</color>
+    <color name="widget_card">#FFFEFEFF</color>
+    <color name="widget_title">#19243D</color>
+    <color name="widget_detail">#52627A</color>
+</resources>

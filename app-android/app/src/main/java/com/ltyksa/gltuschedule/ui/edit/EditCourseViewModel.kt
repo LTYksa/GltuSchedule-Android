@@ -34,6 +34,7 @@ data class CourseFormState(
     val endWeek: Int = 16,
     val oddEven: Int = 0,
     val loading: Boolean = true,
+    val saving: Boolean = false,
     val saved: Boolean = false,
     val error: String? = null,
 )
@@ -91,24 +92,31 @@ class EditCourseViewModel(app: Application) : AndroidViewModel(app) {
     /** 保存（新增或更新）。 */
     fun save() {
         val f = _form.value
+        if (f.saving || f.saved) return
         if (f.name.isBlank()) {
             _form.value = f.copy(error = "请填写课程名称")
             return
         }
         val orig = original
         val course = mergeCourseForm(f, orig)
+        _form.value = f.copy(saving = true)
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                repository.upsertCourse(course)
-                syncDownstream()
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.upsertCourse(course)
+                    syncDownstream()
+                }
+            } catch (failure: android.database.SQLException) {
+                _form.value = _form.value.copy(saving = false, error = "未能保存课程，请稍后重试")
+                return@launch
             }
-            _form.value = _form.value.copy(saved = true, error = null)
+            _form.value = _form.value.copy(saved = true, saving = false, error = null)
         }
     }
 
     fun delete() {
         val id = _form.value.id
-        if (id <= 0L) return
+        if (id <= 0L || _form.value.saving) return
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 repository.deleteCourse(id)

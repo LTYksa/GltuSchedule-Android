@@ -4,17 +4,19 @@
 // 这样用户随时改提醒时间（1–60 分钟）都能干净重排、不残留旧闹钟，闹钟数量也可控。
 package com.ltyksa.gltuschedule.notification
 
+import com.ltyksa.gltuschedule.R
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.ltyksa.gltuschedule.data.GltuTimeTable
 import com.ltyksa.gltuschedule.data.HolidayManager
 import com.ltyksa.gltuschedule.data.HolidaySync
+import com.ltyksa.gltuschedule.widget.WidgetRefreshScheduler
 import com.ltyksa.gltuschedule.data.SemesterStore
 import com.ltyksa.gltuschedule.database.AppDatabase
 import com.ltyksa.gltuschedule.database.mapper.toDomain
@@ -28,6 +30,7 @@ import java.time.temporal.ChronoUnit
 object ClassReminderScheduler {
 
     const val CHANNEL_ID = "class_reminder"
+    const val NEXT_DAY_CHANNEL_ID = "next_day_class_reminder"
 
     private const val PREFS = "gltu_reminder_schedule"
 
@@ -35,11 +38,18 @@ object ClassReminderScheduler {
     const val HORIZON_DAYS = 30
 
     private const val RC_BASE = 0x1000_0000
+    private const val RC_TRANSITION_BASE = 0x3000_0000
     private const val DAILY_REFRESH_RC = 0x5C0_FF00
     const val ACTION_DAILY_MAINTENANCE = "com.ltyksa.gltuschedule.action.DAILY_MAINTENANCE"
+    const val ACTION_CLASS_START = "com.ltyksa.gltuschedule.action.CLASS_START"
+    const val ACTION_CLASS_END = "com.ltyksa.gltuschedule.action.CLASS_END"
+    const val ACTION_CLASS_REMINDER = "com.ltyksa.gltuschedule.action.CLASS_REMINDER"
+    const val ACTION_NEXT_DAY = "com.ltyksa.gltuschedule.action.NEXT_DAY_REMINDER"
 
     /** 上次排入的提醒请求码（用于下次精确清理，避免遍历整个码空间）。 */
     private const val KEY_SCHEDULED_CODES = "scheduled_reminder_codes"
+    private const val KEY_TRANSITION_CODES = "scheduled_transition_codes"
+    private const val KEY_ISLAND_NOTIFICATION_IDS = "scheduled_island_notification_ids"
 
     /** 每日后台维护时间（凌晨 3:30，此时一般插着电、连着 WiFi，且不打扰用户）。 */
     private const val DAILY_HOUR = 3
@@ -56,6 +66,13 @@ object ClassReminderScheduler {
             enableVibration(true)
         }
         nm.createNotificationChannel(channel)
+        nm.createNotificationChannel(
+            NotificationChannel(
+                NEXT_DAY_CHANNEL_ID,
+                "次日课程提醒",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "提醒你查看明天的课程安排" },
+        )
     }
 
     /**
@@ -119,10 +136,54 @@ object ClassReminderScheduler {
         saveScheduledCodes(context, emptyList())
     }
 
+    private fun loadStoredCodes(context: Context, key: String): List<Int> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(key, null)
+            ?.split(',')
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?: emptyList()
+
+    private fun saveStoredCodes(context: Context, key: String, codes: List<Int>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(key, codes.joinToString(","))
+            .apply()
+    }
+
+    private fun cancelTransitionAlarms(context: Context) {
+        val codes = loadStoredCodes(context, KEY_TRANSITION_CODES)
+        val am = context.getSystemService(AlarmManager::class.java)
+        for (code in codes) {
+            listOf(ACTION_CLASS_START, ACTION_CLASS_END, ACTION_CLASS_REMINDER).forEach { action ->
+                val intent = Intent(context, CourseStatusReceiver::class.java).apply { this.action = action }
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    code,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                ) ?: return@forEach
+                am.cancel(pi)
+                pi.cancel()
+            }
+        }
+        saveStoredCodes(context, KEY_TRANSITION_CODES, emptyList())
+    }
+
+    private fun clearStaleNotifications(context: Context, keep: Set<Int> = emptySet()) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val ids = loadStoredCodes(context, KEY_ISLAND_NOTIFICATION_IDS).toSet() - keep
+        // Pending Shizuku bindings have no active notification yet.
+        ids.forEach(IslandDispatch::cancel)
+        manager.activeNotifications.filter { kotlin.math.abs(it.id) in ids }.forEach {
+            LiveCourseNotification.cancel(context, kotlin.math.abs(it.id))
+        }
+        saveStoredCodes(context, KEY_ISLAND_NOTIFICATION_IDS, emptyList())
+    }
+
     /**
      * 重排未来 [horizonDays] 天的提醒（先清上次排入的那批，再按当前设置重排）。
      * @return 实际排入的闹钟数
      */
+    @Synchronized
     fun scheduleNext(
         context: Context,
         courses: List<Course>,
@@ -131,13 +192,22 @@ object ClassReminderScheduler {
     ): Int {
         // 精确清理上次排入的闹钟（换过"提前分钟数"也能清干净）
         cancelScheduledCodes(context)
-        if (!ReminderPreference.isEnabled(context)) return 0
-
-        val minutesList = ReminderPreference.advanceMinutes(context)
+        cancelTransitionAlarms(context)
+        val settings = ReminderPreference.settings(context)
+        if (!settings.enabled) {
+            clearStaleNotifications(context)
+            cancelNextDayAlarm(context)
+            return 0
+        }
+        scheduleNextDayAlarm(context, settings.nextDayEnabled, settings.nextDayHour, settings.nextDayMinute)
         val today = LocalDate.now()
         val zone = ZoneId.systemDefault()
         val am = context.getSystemService(AlarmManager::class.java)
         val usedCodes = ArrayList<Int>()
+        val transitionCodes = ArrayList<Int>()
+        val trackedIds = mutableSetOf<Int>()
+        val activeIds = mutableSetOf<Int>()
+        val live = settings.notificationStyle != ReminderPreference.STYLE_PLAIN
         var count = 0
 
         for (offset in 0 until horizonDays) {
@@ -153,38 +223,135 @@ object ClassReminderScheduler {
             val eff = HolidayManager.effectiveDate(context, date)
             val week = weekOf(firstWeekMonday, eff)
             if (week < 1) continue
-            for (course in courses) {
-                if (course.dayOfWeek != eff.dayOfWeek) continue
-                if (!course.occursOnWeek(week)) continue
+            val dayCourses = courses.filter { it.dayOfWeek == eff.dayOfWeek && it.occursOnWeek(week) }
+            for (course in dayCourses) {
                 val slot = GltuTimeTable.byIndex(course.startIndex) ?: continue
+                val lastSlot = GltuTimeTable.byIndex(course.endIndex) ?: slot
                 val start = runCatching { LocalTime.parse(slot.startTime) }.getOrNull() ?: continue
+                val end = runCatching { LocalTime.parse(lastSlot.endTime) }.getOrNull() ?: continue
+                val startMillis = ZonedDateTime.of(date, start, zone).toInstant().toEpochMilli()
+                val endMillis = ZonedDateTime.of(date, end, zone).toInstant().toEpochMilli()
+                val notificationId = occurrenceNotificationId(date, course)
 
-                for (m in minutesList) {
-                    val at = ZonedDateTime.of(date, start.minusMinutes(m.toLong()), zone)
-                    if (at.toInstant().toEpochMilli() <= System.currentTimeMillis()) continue
-                    val code = requestCode(date, m, courseSlot(course))
-                    val pi = pendingIntent(context, code, course, m, slot.startTime)
-                    try {
-                        am.setExactAndAllowWhileIdle(
-                            AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), pi,
-                        )
-                    } catch (_: SecurityException) {
-                        am.set(AlarmManager.RTC_WAKEUP, at.toInstant().toEpochMilli(), pi)
+                val reminderSectionMatch = isInReminderSections(
+                    course.startIndex,
+                    course.endIndex,
+                    settings.preClassStartSection,
+                    settings.preClassEndSection,
+                    GltuTimeTable.slots.size,
+                )
+                val preClassMatch = settings.preClassEnabled && reminderSectionMatch
+                val previousEnd = if (live && preClassMatch) dayCourses
+                    .filter { it.endIndex < course.startIndex }
+                    .maxOfOrNull { it.endIndex }
+                    ?.let { GltuTimeTable.byIndex(it) }
+                    ?.let { date.atTime(LocalTime.parse(it.endTime)).atZone(zone).toInstant().toEpochMilli() }
+                    else null
+                val preAt = preClassTrigger(startMillis, settings.preClassMinutes, previousEnd)
+                val session = LiveCourse(
+                    notificationId, course.name, course.location, slot.startTime, startMillis, endMillis, preClassMatch,
+                    section = GltuTimeTable.rangeLabel(course.startIndex, course.endIndex),
+                    teacher = course.teacher,
+                )
+                val inClassAtMillis = inClassReminderAt(
+                    startMillis,
+                    endMillis,
+                    settings.inClassTimingMode,
+                    settings.inClassLeadMinutes,
+                )
+                val shouldTrackClass = endMillis > System.currentTimeMillis() &&
+                    ((live && preClassMatch) || settings.inClassEnabled || settings.dndEnabled)
+
+                if (shouldTrackClass) {
+                    trackedIds.add(notificationId)
+                    val now = System.currentTimeMillis()
+                    if (settings.dndEnabled && startMillis <= now) {
+                        ClassDndController.onClassStart(context, notificationId)
                     }
+                    if (live && ((preClassMatch && now in preAt until startMillis) ||
+                            (settings.inClassEnabled && now >= inClassAtMillis))) {
+                        activeIds.add(notificationId)
+                        LiveCourseNotification.update(context, session, settings)
+                    }
+                    val actions = buildList {
+                        if ((live && preClassMatch) || settings.dndEnabled ||
+                            (settings.inClassEnabled && inClassAtMillis == startMillis)
+                        ) add(ACTION_CLASS_START)
+                        if (settings.inClassEnabled || settings.dndEnabled) add(ACTION_CLASS_END)
+                        if (settings.inClassEnabled && inClassAtMillis in (startMillis + 1) until endMillis) {
+                            add(ACTION_CLASS_REMINDER)
+                        }
+                    }
+                    for (action in actions) {
+                        val whenMillis = when (action) {
+                            ACTION_CLASS_END -> endMillis
+                            ACTION_CLASS_REMINDER -> inClassAtMillis
+                            else -> startMillis
+                        }
+                        if (whenMillis <= now) continue
+                        val transitionCode = if (action == ACTION_CLASS_REMINDER) {
+                            inClassReminderRequestCode(date, course)
+                        } else transitionRequestCode(date, course, action)
+                        val transitionIntent = Intent(context, CourseStatusReceiver::class.java).apply {
+                            this.action = action
+                            session.putInto(this)
+                        }
+                        val transitionPi = PendingIntent.getBroadcast(
+                            context,
+                            transitionCode,
+                            transitionIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        )
+                        setAlarm(am, whenMillis, transitionPi)
+                        transitionCodes.add(transitionCode)
+                    }
+                    if (!live && settings.inClassEnabled && inClassAtMillis <= now) {
+                        LiveCourseNotification.cancel(context, notificationId)
+                        activeIds.add(notificationId)
+                        val reminder = Intent(context, CourseStatusReceiver::class.java).setAction(ACTION_CLASS_REMINDER)
+                        CourseStatusReceiver().onReceive(context, session.putInto(reminder))
+                    }
+                }
+
+                if (preClassMatch && preAt > System.currentTimeMillis()) {
+                    val m = settings.preClassMinutes
+                    val code = requestCode(date, m, courseSlot(course))
+                    val reminder = session.putInto(Intent(context, ReminderReceiver::class.java))
+                        .putExtra(ReminderReceiver.EXTRA_ADVANCE, m)
+                    val pi = PendingIntent.getBroadcast(
+                        context, code, reminder,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    setAlarm(am, preAt, pi)
                     usedCodes.add(code)
                     count++
                 }
             }
         }
         saveScheduledCodes(context, usedCodes)
+        saveStoredCodes(context, KEY_TRANSITION_CODES, transitionCodes)
+        clearStaleNotifications(context, activeIds)
+        saveStoredCodes(context, KEY_ISLAND_NOTIFICATION_IDS, trackedIds.toList())
         return count
+    }
+
+    private fun setAlarm(am: AlarmManager, triggerAtMillis: Long, pendingIntent: PendingIntent) {
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+        }
     }
 
     /**
      * 立即取消所有已排的上课提醒（用户关闭提醒开关时调用）。
      */
+    @Synchronized
     fun cancelAll(context: Context) {
         cancelScheduledCodes(context)
+        cancelTransitionAlarms(context)
+        clearStaleNotifications(context)
+        cancelNextDayAlarm(context)
     }
 
     /** 精确闹钟权限是否可用（Android 12+ 可能被系统拒绝，导致提醒不准时）。 */
@@ -194,31 +361,85 @@ object ClassReminderScheduler {
         return am.canScheduleExactAlarms()
     }
 
-    private fun pendingIntent(
-        context: Context,
-        requestCode: Int,
-        course: Course,
-        minutesBefore: Int,
-        startTime: String,
-    ): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            putExtra(ReminderReceiver.EXTRA_TITLE, course.name)
-            putExtra(ReminderReceiver.EXTRA_LOCATION, course.location)
-            putExtra(ReminderReceiver.EXTRA_ADVANCE, minutesBefore)
-            putExtra(ReminderReceiver.EXTRA_START_TIME, startTime)
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
-    private fun weekOf(firstWeekMonday: LocalDate, date: LocalDate): Int {
+    internal fun weekOf(firstWeekMonday: LocalDate, date: LocalDate): Int {
         val monday = date.minusDays((date.dayOfWeek.value - 1).toLong())
         val weeks = ChronoUnit.WEEKS.between(firstWeekMonday, monday)
         return (weeks + 1).toInt()
+    }
+
+    internal fun occurrenceNotificationId(date: LocalDate, course: Course): Int =
+        ("${date.toEpochDay()}|${course.id}|${course.name}|${course.startIndex}".hashCode() and 0x7FFF_FFFF)
+            .coerceAtLeast(1)
+
+    internal fun transitionRequestCode(date: LocalDate, course: Course, action: String): Int {
+        val state = if (action == ACTION_CLASS_START) 0 else 1
+        val day = ((date.toEpochDay() % 512L).toInt() + 512) % 512
+        val slot = courseSlot(course) and 0x0FFF
+        return RC_TRANSITION_BASE + ((day shl 13) or (slot shl 1) or state)
+    }
+
+    internal fun inClassReminderRequestCode(date: LocalDate, course: Course): Int {
+        val day = ((date.toEpochDay() % 512L).toInt() + 512) % 512
+        return 0x4000_0000 + (day shl 12) + (courseSlot(course) and 0x0FFF)
+    }
+
+    internal fun isInReminderSections(
+        courseStart: Int,
+        courseEnd: Int,
+        rangeStart: Int,
+        rangeEnd: Int,
+        totalSections: Int,
+    ): Boolean {
+        val end = if (rangeEnd <= 0) totalSections else rangeEnd.coerceAtMost(totalSections)
+        val start = rangeStart.coerceIn(1, totalSections)
+        return courseEnd >= start && courseStart <= end
+    }
+
+    internal fun preClassTrigger(start: Long, minutes: Int, previousEnd: Long?): Long =
+        maxOf(start - minutes * 60_000L, previousEnd ?: Long.MIN_VALUE)
+
+    internal fun inClassReminderAt(startMillis: Long, endMillis: Long, mode: Int, leadMinutes: Int): Long =
+        if (mode == ReminderPreference.IN_CLASS_BEFORE_END) {
+            maxOf(startMillis, endMillis - leadMinutes.coerceIn(0, 60) * 60_000L)
+        } else startMillis
+
+    internal fun nextDailyTrigger(now: java.time.LocalDateTime, hour: Int, minute: Int): java.time.LocalDateTime {
+        var trigger = now.toLocalDate().atTime(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+        if (!trigger.isAfter(now)) trigger = trigger.plusDays(1)
+        return trigger
+    }
+
+    private fun nextDayPendingIntent(context: Context, flags: Int): PendingIntent? =
+        PendingIntent.getBroadcast(
+            context,
+            0x5C0_FF01,
+            Intent(context, NextDayReminderReceiver::class.java).apply { action = ACTION_NEXT_DAY },
+            flags or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun scheduleNextDayAlarm(context: Context, enabled: Boolean, hour: Int, minute: Int) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val pendingIntent = nextDayPendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+        alarmManager.cancel(pendingIntent)
+        if (!enabled) {
+            pendingIntent.cancel()
+            return
+        }
+        val now = ZonedDateTime.now()
+        val trigger = nextDailyTrigger(now.toLocalDateTime(), hour, minute)
+        setAlarm(alarmManager, trigger.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pendingIntent)
+    }
+
+    private fun cancelNextDayAlarm(context: Context) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val pendingIntent = nextDayPendingIntent(context, PendingIntent.FLAG_NO_CREATE) ?: return
+        alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
+    }
+
+    fun scheduleNextDayOnly(context: Context) {
+        val settings = ReminderPreference.settings(context)
+        scheduleNextDayAlarm(context, settings.nextDayEnabled, settings.nextDayHour, settings.nextDayMinute)
     }
 
     // ---------------- 每日后台维护 ----------------
@@ -258,29 +479,41 @@ class ReminderReceiver : BroadcastReceiver() {
         val location = intent.getStringExtra(EXTRA_LOCATION)
         val advance = intent.getIntExtra(EXTRA_ADVANCE, 0)
         val startTime = intent.getStringExtra(EXTRA_START_TIME) ?: ""
+        val startMillis = intent.getLongExtra(EXTRA_START_MILLIS, 0L)
+        val endMillis = intent.getLongExtra(EXTRA_END_MILLIS, 0L)
+        val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
 
-        if (!ReminderPreference.isEnabled(context)) return
-        // 节假日屏蔽：当天被屏蔽就不弹
-        if (com.ltyksa.gltuschedule.data.HolidayManager.isBlocked(context, LocalDate.now())) return
+        val settings = ReminderPreference.settings(context)
+        if (!settings.preClassEnabled) return
+        // 节假日屏蔽按课程发生日期判定，避免跨午夜触发时误用明天的日期。
+        if (startMillis > 0L) {
+            val classDate = java.time.Instant.ofEpochMilli(startMillis)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+            if (HolidayManager.isBlocked(context, classDate)) return
+        }
+        if (endMillis > 0L && endMillis <= System.currentTimeMillis()) return
+
+        if (settings.notificationStyle != ReminderPreference.STYLE_PLAIN &&
+            notificationId > 0 && startMillis > 0L && endMillis > startMillis
+        ) {
+            LiveCourseNotification.update(context, LiveCourse.from(intent), settings, receiver = this)
+            return
+        }
 
         val nm = context.getSystemService(NotificationManager::class.java)
-        val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            android.app.Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_agenda)
-                .setContentTitle("$advance 分钟后上课：$title")
-                .setContentText(location?.let { "$startTime 开始 · $it" } ?: "$startTime 开始")
-                .setAutoCancel(true)
-                .build()
-        } else {
-            @Suppress("DEPRECATION")
-            android.app.Notification.Builder(context)
-                .setSmallIcon(android.R.drawable.ic_menu_agenda)
-                .setContentTitle("$advance 分钟后上课：$title")
-                .setContentText(location?.let { "$startTime 开始 · $it" } ?: "$startTime 开始")
-                .setAutoCancel(true)
-                .build()
-        }
-        nm.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notif)
+        val displayTitle = ReminderLabelFormatter.course(title, settings)
+        val displayLocation = ReminderLabelFormatter.location(location.orEmpty(), settings)
+        val content = listOf("$startTime 开始", displayLocation).filter(String::isNotBlank).joinToString(" · ")
+        val notification = Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_course_notification)
+            .setColor(0xFF5364B8.toInt())
+            .setContentTitle("$advance 分钟后上课：$displayTitle")
+            .setContentText(content)
+            .setWhen(startMillis)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(notificationId.takeIf { it > 0 } ?: (System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
     }
 
     companion object {
@@ -288,6 +521,128 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_LOCATION = "location"
         const val EXTRA_ADVANCE = "advance"
         const val EXTRA_START_TIME = "start_time"
+        const val EXTRA_START_MILLIS = "start_millis"
+        const val EXTRA_END_MILLIS = "end_millis"
+        const val EXTRA_NOTIFICATION_ID = "notification_id"
+    }
+}
+
+/** Posts the in-class state at the scheduled start and removes it at the scheduled end. */
+class CourseStatusReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
+        if (notificationId <= 0) return
+
+        if (intent.action == ClassReminderScheduler.ACTION_CLASS_END) {
+            LiveCourseNotification.cancel(context, notificationId)
+            ClassDndController.onClassEnd(context, notificationId)
+            return
+        }
+        val settings = ReminderPreference.settings(context)
+        if (intent.action == LiveCourseNotification.TICK) {
+            if (settings.notificationStyle != ReminderPreference.STYLE_PLAIN) {
+                LiveCourseNotification.update(context, LiveCourse.from(intent), settings, refresh = true)
+            }
+            return
+        }
+        val isClassStart = intent.action == ClassReminderScheduler.ACTION_CLASS_START
+        val isClassReminder = intent.action == ClassReminderScheduler.ACTION_CLASS_REMINDER
+        if (!isClassStart && !isClassReminder) return
+        if (isClassReminder && !settings.inClassEnabled) return
+
+        val startMillis = intent.getLongExtra(EXTRA_START_MILLIS, 0L)
+        val endMillis = intent.getLongExtra(EXTRA_END_MILLIS, 0L)
+        val now = System.currentTimeMillis()
+        if (startMillis > now || endMillis <= now) return
+        if (isClassStart) ClassDndController.onClassStart(context, notificationId)
+        if (settings.notificationStyle != ReminderPreference.STYLE_PLAIN) {
+            LiveCourseNotification.update(context, LiveCourse.from(intent), settings, receiver = this)
+            return
+        }
+        val courseName = ReminderLabelFormatter.course(intent.getStringExtra(EXTRA_TITLE).orEmpty(), settings)
+        val location = ReminderLabelFormatter.location(intent.getStringExtra(EXTRA_LOCATION).orEmpty(), settings)
+        if (settings.inClassEnabled) {
+            val remainingMinutes = ((endMillis - now + 59_999L) / 60_000L).toInt()
+            val detail = ReminderLabelFormatter.slot(
+                settings.liveRightMode,
+                courseName,
+                location,
+                "距离下课 $remainingMinutes 分钟",
+                settings,
+            )
+            val notification = Notification.Builder(context, ClassReminderScheduler.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_course_notification)
+                .setColor(0xFF5364B8.toInt())
+                .setContentTitle("正在上课：$courseName")
+                .setContentText(detail)
+                .setWhen(endMillis)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setOngoing(true)
+                .build()
+            context.getSystemService(NotificationManager::class.java).notify(notificationId, notification)
+        }
+    }
+
+    companion object {
+        const val EXTRA_NOTIFICATION_ID = "notification_id"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_LOCATION = "location"
+        const val EXTRA_START_TIME = "start_time"
+        const val EXTRA_START_MILLIS = "start_millis"
+        const val EXTRA_END_MILLIS = "end_millis"
+    }
+}
+
+/** Delivers the configured evening reminder and registers the next daily occurrence. */
+class NextDayReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ClassReminderScheduler.ACTION_NEXT_DAY) return
+        val pending = goAsync()
+        Thread {
+            try {
+                val settings = ReminderPreference.settings(context)
+                if (!settings.nextDayEnabled) return@Thread
+                val courses = AppDatabase.getInstance(context).courseDao().getAllSync().map { it.toDomain() }
+                val tomorrow = LocalDate.now().plusDays(1)
+                if (!HolidayManager.isBlocked(context, tomorrow)) {
+                    val effective = HolidayManager.effectiveDate(context, tomorrow)
+                    val week = ClassReminderScheduler.weekOf(SemesterStore.firstWeekMonday(context), effective)
+                    val nextCourses = courses.filter {
+                        it.dayOfWeek == effective.dayOfWeek && week >= 1 && it.occursOnWeek(week)
+                    }.sortedBy { GltuTimeTable.byIndex(it.startIndex)?.startTime.orEmpty() }
+                    val first = nextCourses.firstOrNull()
+                    if (first != null) {
+                        val slot = GltuTimeTable.byIndex(first.startIndex)
+                        val detail = buildString {
+                            append("明天 ${nextCourses.size} 门课")
+                            if (slot != null) append(" · 首节 ${slot.startTime} ${ReminderLabelFormatter.course(first.name, settings)}")
+                            if (first.location.isNotBlank()) {
+                                append(" · ${ReminderLabelFormatter.location(first.location, settings)}")
+                            }
+                        }
+                        val notification = Notification.Builder(context, ClassReminderScheduler.NEXT_DAY_CHANNEL_ID)
+                            .setSmallIcon(R.drawable.ic_course_notification)
+                            .setColor(0xFF5364B8.toInt())
+                            .setContentTitle("明日课程提醒")
+                            .setContentText(detail)
+                            .setAutoCancel(true)
+                            .build()
+                        context.getSystemService(NotificationManager::class.java)
+                            .notify(NEXT_DAY_NOTIFICATION_ID, notification)
+                    }
+                }
+            } catch (_: Exception) {
+                // The next daily alarm is still registered below.
+            } finally {
+                ClassReminderScheduler.scheduleNextDayOnly(context)
+                pending.finish()
+            }
+        }.start()
+    }
+
+    companion object {
+        private const val NEXT_DAY_NOTIFICATION_ID = 0x5C0_FF02
     }
 }
 
@@ -336,6 +691,32 @@ class DailyMaintenanceReceiver : BroadcastReceiver() {
                 }
             } catch (_: Exception) {
                 // 忽略，下一次触发再续
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
+}
+
+/** Rebuilds reminder and class-state alarms after a device reboot or app replacement. */
+class ReminderBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        Thread {
+            try {
+                val courses = AppDatabase.getInstance(context)
+                    .courseDao()
+                    .getAllSync()
+                    .map { it.toDomain() }
+                ClassReminderScheduler.scheduleNext(
+                    context,
+                    courses,
+                    SemesterStore.firstWeekMonday(context),
+                )
+                ClassReminderScheduler.scheduleDailyMaintenanceAlarm(context)
+                WidgetRefreshScheduler.schedule(context)
+            } catch (_: Exception) {
+                // The next app start or daily maintenance can rebuild the alarms.
             } finally {
                 pending.finish()
             }

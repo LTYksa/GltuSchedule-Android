@@ -12,13 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +33,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ltyksa.gltuschedule.GltuScheduleApp
 import com.ltyksa.gltuschedule.data.CourseColor
+import com.ltyksa.gltuschedule.ui.common.ScheduleButton
 import com.ltyksa.gltuschedule.ui.schedule.ScheduleViewModel
+import ui.feice.mochi.basic.MochiButtonStyle
 
 @Composable
 fun EditCourseScreen(
@@ -56,18 +56,12 @@ fun EditCourseScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = if (form.id > 0) "编辑课程" else "添加课程",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-        )
-
         // 颜色预览
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(MochiRoundedRectangle(10.dp))
                 .background(CourseColor.background(form.name.ifBlank { "课程" })),
             contentAlignment = Alignment.Center,
         ) {
@@ -82,6 +76,8 @@ fun EditCourseScreen(
             value = form.name,
             onValueChange = { v -> viewModel.update { it.copy(name = v, error = null) } },
             label = { Text("课程名称 *") },
+            isError = form.error != null,
+            supportingText = form.error?.let { message -> { Text(message) } },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -205,19 +201,16 @@ fun EditCourseScreen(
             }
         }
 
-        form.error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-
-        Button(
+        ScheduleButton(
+            enabled = !form.saving && !form.saved,
             onClick = { viewModel.save() },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (form.id > 0) "保存修改" else "添加课程")
+            Text(if (form.id > 0) "保存修改" else "保存课程")
         }
 
         if (form.id > 0) {
-            OutlinedButton(
+            ScheduleButton(style = MochiButtonStyle.Outlined,
                 onClick = { viewModel.delete() },
                 modifier = Modifier.fillMaxWidth(),
             ) {

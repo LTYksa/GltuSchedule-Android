@@ -26,7 +26,7 @@ object AppInfo {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty().ifBlank { FALLBACK_VERSION }
 
-    const val AUTHOR = "木下葵"
+    const val AUTHOR = "木下葵、mudz666"
 
     const val OPEN_SOURCE = "本软件已在 GitHub 开源"
 

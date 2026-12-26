@@ -39,7 +39,6 @@ class ScheduleWidgetFactory(private val context: Context) : RemoteViewsService.R
         val item = items[position]
         val views = RemoteViews(context.packageName, R.layout.widget_course_item)
         views.setTextViewText(R.id.widget_item_name, item.name)
-        views.setTextColor(R.id.widget_item_name, item.color)
         views.setTextViewText(R.id.widget_item_meta, item.meta)
         views.setTextViewText(R.id.widget_item_period, item.period)
         views.setInt(R.id.widget_item_bar, "setBackgroundColor", item.color)

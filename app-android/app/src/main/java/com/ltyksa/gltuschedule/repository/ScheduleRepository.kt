@@ -54,10 +54,10 @@ class ScheduleRepository(
 
     /**
      * 用内置作息表（data.GltuTimeTable）刷新 Room 里的节次表。
-     * 作息表属于"随版本更新的静态配置"，所以每次启动都整体覆盖，避免旧版本残留。
+     * 作息表属于"随版本更新的静态配置"，仅在内容变化时整体覆盖，避免旧版本残留。
      */
     suspend fun refreshTimeSlots() {
-        timeSlotDao.clearAll()
-        timeSlotDao.upsertAll(GltuTimeTable.slots.map { it.toEntity() })
+        val slots = GltuTimeTable.slots.map { it.toEntity() }
+        if (timeSlotDao.getAll() != slots) timeSlotDao.replaceAll(slots)
     }
 }
